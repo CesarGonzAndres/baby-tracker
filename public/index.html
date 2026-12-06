@@ -26,7 +26,7 @@
 
   <div id="app" class="hidden">
     <header>
-      <div class="baby" id="baby-name"></div>
+      <div><div class="baby" id="baby-name"></div><div class="age" id="baby-age"></div></div>
       <div class="sync" id="sync">●</div>
     </header>
 
@@ -35,6 +35,7 @@
         <div class="hero-label" id="hero-label"></div>
         <div class="hero-time" id="hero-time">–</div>
         <div class="hero-sub" id="hero-sub"></div>
+        <div class="nap hidden" id="nap"></div>
       </section>
 
       <div class="tiles">
@@ -81,6 +82,11 @@
       <label class="field"><span data-i18n="babyName"></span>
         <input id="set-name" type="text" maxlength="30">
       </label>
+      <label class="field"><span data-i18n="birthDate"></span>
+        <input id="set-birth" type="date">
+      </label>
+      <label class="check"><input id="set-notify" type="checkbox"> <span data-i18n="notifyNap"></span></label>
+      <p class="muted small" id="notify-note"></p>
       <label class="field"><span data-i18n="language"></span>
         <select id="set-lang">
           <option value="es">Español</option>

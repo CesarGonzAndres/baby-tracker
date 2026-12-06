@@ -45,6 +45,65 @@ function wakeWindows() {
   return out;
 }
 
+// ---------- wake window by age ----------
+// Typical awake time between sleeps, in minutes. Source: Cleveland Clinic (health.clevelandclinic.org/wake-windows-by-age).
+const WAKE_TABLE = [ // [age in days up to, min, max]
+  [30, 30, 60], [90, 60, 120], [150, 75, 150], [210, 120, 240], [300, 150, 270], [365, 180, 360], [Infinity, 240, 360],
+];
+function ageDays() {
+  if (!settings.birthDate) return null;
+  const b = new Date(settings.birthDate + 'T00:00:00').getTime();
+  return Math.max(0, Math.floor((Date.now() - b) / DAY));
+}
+function ageLabel(d) {
+  if (d == null) return '';
+  if (d < 60) { const w = Math.floor(d / 7); return t('ageWeeks', { w, d: d % 7 }); }
+  const m = Math.floor(d / 30.44); const w = Math.floor((d - m * 30.44) / 7);
+  return t('ageMonths', { m, w });
+}
+function wakeRange() {
+  const d = ageDays(); if (d == null) return null;
+  const [, min, max] = WAKE_TABLE.find(([upTo]) => d <= upTo);
+  return { min: min * MIN, max: max * MIN };
+}
+// When the next nap should start, based on when she woke up. Null if asleep or unknown.
+function nextNap() {
+  const r = wakeRange(); if (!r || running('sleep')) return null;
+  const last = lastDone('sleep'); if (!last) return null;
+  return { from: last.end + r.min, to: last.end + r.max };
+}
+function renderNap() {
+  const el = $('#nap'), n = nextNap();
+  document.querySelector('[data-type=sleep]').classList.remove('due');
+  if (!n) { el.classList.add('hidden'); return; }
+  const now = Date.now();
+  let msg, cls = '';
+  if (now < n.from) msg = t('napSoon', { a: clock(n.from), b: clock(n.to), in: dur(n.from - now) });
+  else if (now <= n.to) { msg = t('napNow', { b: clock(n.to) }); cls = 'due'; }
+  else { msg = t('napLate', { t: dur(now - n.to) }); cls = 'late'; }
+  el.className = 'nap ' + cls; el.textContent = msg;
+  if (cls) document.querySelector('[data-type=sleep]').classList.add('due');
+}
+
+// Phone alert when the window opens. Works while the app is open or in the background;
+// a fully closed app can't be woken without a push server.
+let napTimer = null, napNotifiedFor = null;
+function scheduleNapAlert() {
+  clearTimeout(napTimer);
+  const n = nextNap();
+  if (!n || localStorage.getItem('notify') !== '1' || window.Notification?.permission !== 'granted') return;
+  const fire = async () => {
+    if (napNotifiedFor === n.from) return; napNotifiedFor = n.from;
+    const reg = await navigator.serviceWorker?.getRegistration();
+    const title = t('napAlertTitle', { n: settings.babyName || t('appName') });
+    const body = t('napAlertBody', { b: clock(n.to) });
+    if (reg) reg.showNotification(title, { body, icon: 'icons/icon-192.png', tag: 'nap', renotify: true });
+    else new Notification(title, { body });
+  };
+  const wait = n.from - Date.now();
+  if (wait <= 0) { if (Date.now() <= n.to) fire(); } else napTimer = setTimeout(fire, wait);
+}
+
 // ---------- home ----------
 function renderHome() {
   const now = Date.now();
@@ -93,6 +152,8 @@ function renderHome() {
     $(`#${type}-count`).textContent = c || '';
   }
   $('#baby-name').textContent = settings.babyName || t('appName');
+  $('#baby-age').textContent = ageLabel(ageDays());
+  renderNap();
 }
 
 // ---------- history ----------
@@ -130,7 +191,7 @@ function renderHistory() {
   list.innerHTML = html;
 }
 
-function render() { renderHome(); if (!$('#view-history').classList.contains('hidden')) renderHistory(); }
+function render() { scheduleNapAlert(); renderHome(); if (!$('#view-history').classList.contains('hidden')) renderHistory(); }
 
 // ---------- sheet (bottom panel) ----------
 function openSheet(html, bind) {
@@ -311,6 +372,15 @@ document.querySelectorAll('nav button').forEach((b) => b.onclick = () => {
 $('#set-lang').onchange = (e) => { setLang(e.target.value); render(); renderSettings(); };
 document.querySelectorAll('[data-lang]').forEach((b) => b.onclick = () => { setLang(b.dataset.lang); $('#set-lang').value = getLang(); });
 $('#set-name').onchange = (e) => store.saveSettings({ babyName: e.target.value.trim() });
+$('#set-birth').onchange = (e) => store.saveSettings({ birthDate: e.target.value });
+$('#set-notify').onchange = async (e) => {
+  if (e.target.checked) {
+    const p = 'Notification' in window ? await Notification.requestPermission() : 'denied';
+    if (p !== 'granted') { e.target.checked = false; toast(t('notifyDenied')); return; }
+    localStorage.setItem('notify', '1');
+  } else localStorage.removeItem('notify');
+  scheduleNapAlert(); renderSettings();
+};
 $('#btn-logout').onclick = () => store.logout();
 $('#btn-login').onclick = () => store.login().catch((e) => { $('#login-error').textContent = e.message; });
 
@@ -318,6 +388,9 @@ function renderSettings() {
   $('#set-lang').value = getLang();
   $('#set-name').value = settings.babyName || '';
   $('#set-name').placeholder = t('appName');
+  $('#set-birth').value = settings.birthDate || '';
+  $('#set-notify').checked = localStorage.getItem('notify') === '1';
+  $('#notify-note').textContent = settings.birthDate ? t('notifyNote') : t('needBirth');
   $('#who').textContent = store?.user && !isLocal ? t('signedInAs', { e: store.user.email }) : '';
   $('#mode-note').textContent = isLocal ? t('localMode') : '';
   $('#btn-logout').classList.toggle('hidden', isLocal);
@@ -333,7 +406,7 @@ async function boot() {
     if (!user) { $('#app').classList.add('hidden'); $('#login').classList.remove('hidden'); return; }
     $('#login').classList.add('hidden'); $('#app').classList.remove('hidden');
     renderSettings();
-    store.subscribeSettings((s) => { settings = s; renderHome(); renderSettings(); });
+    store.subscribeSettings((s) => { settings = s; renderHome(); renderSettings(); scheduleNapAlert(); });
     unsub = store.subscribe((evs) => { events = evs; render(); }, (err) => {
       console.error(err);
       if (err.code === 'permission-denied') { $('#login-error').textContent = t('notAllowed'); store.logout(); }
