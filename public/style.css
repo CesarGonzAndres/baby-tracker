@@ -167,3 +167,5 @@ body.pulling::before { content: '↻'; position: fixed; top: -44px; left: 50%; t
 
 .strip .box b { font-size: 30px; white-space: nowrap; }
 .strip .box.on b { font-size: 32px; }
+
+#baby-name { cursor: pointer; }

@@ -173,7 +173,7 @@ function renderHome() {
     const c = todayCount(type);
     $(`#${type}-count`).textContent = c || '';
   }
-  $('#baby-name').textContent = settings.babyName || t('appName');
+  $('#baby-name').textContent = settings.babyName || t('addName');
   $('#baby-age').textContent = ageLabel(ageDays());
   document.querySelector('.tiles').classList.toggle('no-nursing', !showNursing());
   renderNap();
@@ -496,6 +496,8 @@ document.querySelectorAll('nav button').forEach((b) => b.onclick = () => {
 });
 $('#set-lang').onchange = (e) => { setLang(e.target.value); render(); renderSettings(); };
 document.querySelectorAll('[data-lang]').forEach((b) => b.onclick = () => { setLang(b.dataset.lang); $('#set-lang').value = getLang(); });
+// Tapping the name in the header goes to Settings with the name field ready.
+$('#baby-name').onclick = () => { document.querySelector('nav [data-view=settings]').click(); $('#set-name').focus(); };
 $('#set-name').onchange = (e) => store.saveSettings({ babyName: e.target.value.trim() });
 $('#set-nursing').onchange = (e) => store.saveSettings({ showNursing: e.target.checked });
 $('#set-birth').onchange = (e) => store.saveSettings({ birthDate: e.target.value });
