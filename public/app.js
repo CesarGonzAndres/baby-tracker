@@ -128,23 +128,28 @@ function renderHome() {
   // sleep tile
   const sleepTile = document.querySelector('[data-type=sleep]');
   sleepTile.classList.toggle('active', !!sleepRun);
-  $('#sleep-icon').textContent = sleepRun ? '■' : '▶';
-  $('#sleep-title').textContent = sleepRun ? t('sleeping') : t('sleep');
+  sleepTile.classList.toggle('awake', !sleepRun && !!sleepLast);
+  $('#sleep-icon').textContent = sleepRun ? '☾' : sleepLast ? '☀' : '▶';
+  $('#sleep-title').textContent = sleepRun ? t('sleeping') : sleepLast ? t('wake') : t('sleep');
+  $('#sleep-time').textContent = sleepRun ? t('since', { t: clock(sleepRun.start) }) : sleepLast ? t('since', { t: clock(sleepLast.end) }) : '';
   $('#sleep-sub').textContent = sleepRun ? dur(now - sleepRun.start)
-    : sleepLast ? `${ago(sleepLast.end)} · ${dur(sleepLast.end - sleepLast.start)}` : t('never');
+    : sleepLast ? `${dur(now - sleepLast.end)} · ${t('nap')} ${clock(sleepLast.start)}–${clock(sleepLast.end)}` : t('never');
 
   // nursing tile
   const nRun = running('nursing'), nLast = lastDone('nursing');
   document.querySelector('[data-type=nursing]').classList.toggle('active', !!nRun);
   $('#nursing-title').textContent = nRun ? t('nursingNow') : t('nursing');
+  $('#nursing-time').textContent = nRun ? t('since', { t: clock(nRun.start) }) : nLast ? clock(nLast.start) : '';
   if (nRun) $('#nursing-sub').textContent = `${t(nRun.side)} · ${dur(now - nRun.start)}`;
   else if (nLast) $('#nursing-sub').textContent = `${ago(nLast.end)} · ${dur(nLast.end - nLast.start)} · ${t(nLast.side)}`;
   else $('#nursing-sub').textContent = t('never');
 
   const b = ofType('bottle')[0];
+  $('#bottle-time').textContent = b ? clock(b.start) : '';
   $('#bottle-sub').textContent = b ? `${ago(b.start)} · ${b.ml} ml` : t('never');
 
   const d = ofType('diaper')[0];
+  $('#diaper-time').textContent = d ? clock(d.start) : '';
   $('#diaper-sub').textContent = d ? `${ago(d.start)} · ${t(d.kind)}` : t('never');
 
   for (const type of ['sleep', 'nursing', 'bottle', 'diaper']) {

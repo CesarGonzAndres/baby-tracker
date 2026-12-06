@@ -124,3 +124,8 @@ input, select { font: inherit; color: var(--text); background: var(--bg2); borde
 @keyframes pulse { 50% { box-shadow: 0 0 0 6px #f2c14e22; } }
 .check { display: flex; gap: 10px; align-items: center; margin: 16px 4px 4px; }
 .check input { width: 22px; height: 22px; accent-color: var(--gold); }
+
+.tile-time { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -.3px; }
+.tile-time:empty { display: none; }
+.tile.awake .play { border-color: #ffd98a; color: #ffd98a; }
+.tile.active .play { font-size: 20px; }
