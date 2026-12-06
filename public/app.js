@@ -204,10 +204,16 @@ function openSheet(html, bind) {
   $('#sheet').classList.remove('hidden');
   $('#sheet-backdrop').classList.remove('hidden');
   bind?.($('#sheet'));
+  if (!history.state?.sheet) history.pushState({ sheet: true }, '');
 }
-function closeSheet() { $('#sheet').classList.add('hidden'); $('#sheet-backdrop').classList.add('hidden'); clearInterval(sheetTimer); }
+function closeSheet(fromBack) {
+  if ($('#sheet').classList.contains('hidden')) return;
+  $('#sheet').classList.add('hidden'); $('#sheet-backdrop').classList.add('hidden'); clearInterval(sheetTimer);
+  if (!fromBack && history.state?.sheet) history.back();
+}
+window.addEventListener('popstate', () => closeSheet(true));
 let sheetTimer;
-$('#sheet-backdrop').onclick = closeSheet;
+$('#sheet-backdrop').onclick = () => closeSheet();
 
 function toast(msg, undo) {
   const el = $('#toast');
@@ -244,7 +250,11 @@ function onSleep() {
     if (since) sheetTimer = setInterval(() => { const el = s.querySelector('#st'); if (el) el.textContent = dur(Date.now() - since); }, 1000);
     s.querySelectorAll('[data-m]').forEach((b) => b.onclick = () => {
       const at = Date.now() - b.dataset.m * MIN; closeSheet();
-      if (r) act(() => updU(r, { end: at }), t('stopSleep'));
+      if (r) act(async () => {
+        const others = ofType('sleep').filter((x) => x.end == null && x.id !== r.id);
+        for (const o of others) await store.update(o.id, { end: at }); // both phones may have started one
+        return updU(r, { end: at });
+      }, t('stopSleep'));
       else act(() => addU({ type: 'sleep', start: at, end: null }), t('sleeping'));
     });
     s.querySelector('#sc')?.addEventListener('click', () => { closeSheet(); act(() => delU(r), t('deleted')); });
@@ -330,7 +340,7 @@ function openEditor(e) {
     </div>`, (s) => {
     if (e.side) s.querySelector('#eside').value = e.side;
     if (e.kind) s.querySelector('#ekind').value = e.kind;
-    s.querySelector('#ec')?.addEventListener('click', closeSheet);
+    s.querySelector('#ec')?.addEventListener('click', () => closeSheet());
     s.querySelector('#ed')?.addEventListener('click', () => { closeSheet(); act(() => delU(e), t('deleted')); });
     s.querySelector('#ev').onclick = () => {
       const start = fromLocalInput(s.querySelector('#es').value) || Date.now();

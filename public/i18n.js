@@ -23,7 +23,7 @@ const STR = {
     needBirth: 'Pon la fecha de nacimiento para calcular su ventana de sueño.',
     napSoon: 'Siesta aprox. {a}–{b} · en {in}', napNow: 'Hora de dormir · antes de las {b}', napLate: 'Ventana de sueño pasada hace {t}',
     napAlertTitle: '{n}: hora de dormir', napAlertBody: 'Su ventana de sueño está abierta, idealmente antes de las {b}.',
-    since: 'desde las {t}', nap: 'siesta',
+    since: 'desde {t}', nap: 'siesta',
     wake: 'Despierta', lastWake: 'última vigilia {d}', all: 'Todo', undo: 'Deshacer', undone: 'Deshecho',
     now: 'Ahora', minAgo: 'hace {m} min', fellAsleepWhen: '¿Cuándo se durmió?', wokeUpWhen: '¿Cuándo despertó?',
     cancelSleep: 'Me equivoqué, borrar este sueño', cancelEntry: 'Me equivoqué, borrar',
