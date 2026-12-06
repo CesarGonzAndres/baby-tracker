@@ -25,7 +25,7 @@ function localStore() {
     onAuth(cb) { cb(this.user); },
     async login() {}, async logout() {},
     subscribe(cb, onErr) { listeners.add(cb); emit(); return () => listeners.delete(cb); },
-    async add(ev) { const evs = read(); evs.push({ ...ev, id: crypto.randomUUID(), by: 'Test' }); write(evs); },
+    async add(ev) { const id = crypto.randomUUID(); const evs = read(); evs.push({ ...ev, id, by: 'Test' }); write(evs); return id; },
     async update(id, patch) { write(read().map(e => e.id === id ? { ...e, ...patch } : e)); },
     async remove(id) { write(read().filter(e => e.id !== id)); },
     subscribeSettings(cb) { setListeners.add(cb); cb(readSet()); },
@@ -33,6 +33,8 @@ function localStore() {
     onSync() {},
   };
 }
+
+const fire = (p) => p.catch((e) => window.dispatchEvent(new CustomEvent('store-error', { detail: e })));
 
 async function firebaseStore() {
   const [{ initializeApp }, A, F] = await Promise.all([
@@ -68,9 +70,10 @@ async function firebaseStore() {
         cb(snap.docs.map(d => ({ id: d.id, ...d.data() })));
       }, onErr);
     },
-    add: (ev) => F.addDoc(events, { ...ev, by: store.user?.name || '' }),
-    update: (id, patch) => F.updateDoc(F.doc(events, id), patch),
-    remove: (id) => F.deleteDoc(F.doc(events, id)),
+    // Writes apply locally at once and sync in the background (also offline), so don't wait for the server.
+    async add(ev) { const ref = F.doc(events); fire(F.setDoc(ref, { ...ev, by: store.user?.name || '' })); return ref.id; },
+    async update(id, patch) { fire(F.updateDoc(F.doc(events, id), patch)); },
+    async remove(id) { fire(F.deleteDoc(F.doc(events, id))); },
     subscribeSettings(cb) { F.onSnapshot(settingsDoc, (s) => cb(s.data() || {}), () => {}); },
     saveSettings: (s) => F.setDoc(settingsDoc, s, { merge: true }),
     onSync(cb) { store._syncCb = cb; },

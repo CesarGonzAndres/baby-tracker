@@ -33,6 +33,18 @@ function todayCount(type) {
   return list.filter((e, i) => { const prev = list[i + 1]; return !(prev && prev.end && e.start - prev.end < 5 * MIN); }).length;
 }
 
+// Awake windows = gaps between consecutive sleeps (newest first). The current one has end=null.
+function wakeWindows() {
+  const sleeps = ofType('sleep');
+  const out = [];
+  sleeps.forEach((s, i) => {
+    if (s.end == null) return;
+    const next = sleeps.slice(0, i).reverse().find((x) => x.start >= s.end); // the sleep right after this one
+    out.push({ id: 'wake-' + s.id, type: 'wake', start: s.end, end: next ? next.start : null });
+  });
+  return out;
+}
+
 // ---------- home ----------
 function renderHome() {
   const now = Date.now();
@@ -40,11 +52,14 @@ function renderHome() {
   if (sleepRun) {
     $('#hero-label').textContent = t('asleepFor');
     $('#hero-time').textContent = dur(now - sleepRun.start);
-    $('#hero-sub').textContent = clock(sleepRun.start);
+    const w = wakeWindows().find((x) => x.end === sleepRun.start);
+    $('#hero-sub').textContent = clock(sleepRun.start) + (w ? ' · ' + t('lastWake', { d: dur(w.end - w.start) }) : '');
   } else if (sleepLast) {
     $('#hero-label').textContent = t('awakeFor');
     $('#hero-time').textContent = dur(now - sleepLast.end);
-    $('#hero-sub').textContent = t('lastSlept', { d: dur(sleepLast.end - sleepLast.start) });
+    const prevWake = wakeWindows().find((w) => w.end != null);
+    $('#hero-sub').textContent = t('lastSlept', { d: dur(sleepLast.end - sleepLast.start) })
+      + (prevWake ? ' · ' + t('lastWake', { d: dur(prevWake.end - prevWake.start) }) : '');
   } else {
     $('#hero-label').textContent = '';
     $('#hero-time').textContent = '☾';
@@ -81,13 +96,10 @@ function renderHome() {
 }
 
 // ---------- history ----------
-const ICON = { sleep: '☾', nursing: '♡', bottle: '🍼', diaper: '◌' };
+const ICON = { sleep: '☾', wake: '☀', nursing: '♡', bottle: '🍼', diaper: '◌' };
+let filter = 'all';
 function detail(e) {
-  if (e.type === 'sleep') {
-    const base = e.end ? dur(e.end - e.start) : t('running');
-    const prev = ofType('sleep').find((x) => x.start < e.start && x.end); // previous finished sleep
-    return prev && e.start > prev.end ? `${base} · ${t('awakeBefore', { d: dur(e.start - prev.end) })}` : base;
-  }
+  if (e.type === 'sleep' || e.type === 'wake') return e.end ? dur(e.end - e.start) : `${t('running')} · ${dur(Date.now() - e.start)}`;
   if (e.type === 'nursing') return `${sideName(e.side)} · ${e.end ? dur(e.end - e.start) : t('running')}`;
   if (e.type === 'bottle') return `${e.ml} ml`;
   return t(e.kind);
@@ -100,13 +112,17 @@ function dayLabel(ts) {
 }
 function renderHistory() {
   const list = $('#history-list');
-  if (!events.length) { list.innerHTML = `<p class="muted">${t('empty')}</p>`; return; }
+  $('#filters').innerHTML = ['all', 'sleep', 'wake', 'nursing', 'bottle', 'diaper']
+    .map((f) => `<button data-f="${f}" class="${f === filter ? 'on' : ''}">${f === 'all' ? t('all') : ICON[f] + ' ' + t(f)}</button>`).join('');
+  const all = [...events, ...wakeWindows()].sort((a, b) => b.start - a.start);
+  const shown = filter === 'all' ? all : all.filter((e) => e.type === filter);
+  if (!shown.length) { list.innerHTML = `<p class="muted">${t('empty')}</p>`; return; }
   let html = '', lastDay = '';
-  for (const e of events.slice(0, 300)) {
+  for (const e of shown.slice(0, 300)) {
     const day = dayLabel(e.start);
     if (day !== lastDay) { html += `<h3>${esc(day)}</h3>`; lastDay = day; }
     const time = clock(e.start) + (e.end && e.type !== 'bottle' && e.type !== 'diaper' ? `–${clock(e.end)}` : '');
-    html += `<button class="row" data-id="${esc(e.id)}">
+    html += `<button class="row ${e.type === 'wake' ? 'wake' : ''}" data-id="${esc(e.id)}">
       <span class="row-icon">${ICON[e.type]}</span>
       <span class="row-main"><b>${esc(t(e.type))}</b><small>${esc(detail(e))}${e.by ? ' · ' + esc(t('by', { n: e.by })) : ''}</small></span>
       <span class="row-time">${esc(time)}</span></button>`;
@@ -127,20 +143,46 @@ function closeSheet() { $('#sheet').classList.add('hidden'); $('#sheet-backdrop'
 let sheetTimer;
 $('#sheet-backdrop').onclick = closeSheet;
 
-function toast(msg) {
-  const el = $('#toast'); el.textContent = msg; el.classList.remove('hidden');
-  clearTimeout(toast._t); toast._t = setTimeout(() => el.classList.add('hidden'), 1800);
+function toast(msg, undo) {
+  const el = $('#toast');
+  el.innerHTML = `<span>${esc(msg)}</span>${undo ? `<button id="undo">${t('undo')}</button>` : ''}`;
+  el.classList.remove('hidden');
+  if (undo) el.querySelector('#undo').onclick = () => { el.classList.add('hidden'); undo(); toast(t('undone')); };
+  clearTimeout(toast._t); toast._t = setTimeout(() => el.classList.add('hidden'), undo ? 6000 : 1800);
 }
 const vibrate = () => navigator.vibrate?.(15);
-async function act(p, msg = t('saved')) {
-  try { await p; vibrate(); toast(msg); } catch (e) { console.error(e); toast(e.message || 'Error'); }
+// Runs a change, then offers to undo it. `fn` returns an undo function.
+async function act(fn, msg = t('saved')) {
+  try { const undo = await fn(); vibrate(); toast(msg, typeof undo === 'function' ? undo : null); }
+  catch (e) { console.error(e); toast(e.message || 'Error'); }
 }
+const addU = async (ev) => { const id = await store.add(ev); return () => store.remove(id); };
+const updU = async (e, patch) => {
+  const before = Object.fromEntries(Object.keys(patch).map((k) => [k, e[k] ?? null]));
+  await store.update(e.id, patch); return () => store.update(e.id, before);
+};
+const delU = async (e) => { const { id, ...rest } = e; await store.remove(id); return () => store.add(rest); };
+window.addEventListener('store-error', (ev) => toast(ev.detail?.code === 'permission-denied' ? t('notAllowed') : (ev.detail?.message || 'Error')));
 
 // ---------- tile actions ----------
 function onSleep() {
-  const r = running('sleep');
-  if (r) act(store.update(r.id, { end: Date.now() }), t('stopSleep'));
-  else act(store.add({ type: 'sleep', start: Date.now(), end: null }), t('sleeping'));
+  const r = running('sleep'), last = lastDone('sleep');
+  const since = r ? r.start : last?.end;
+  const minStart = r ? r.start : (last?.end ?? 0);
+  const offsets = [0, 5, 10, 15, 30].filter((m) => Date.now() - m * MIN > minStart);
+  openSheet(`<h3>${r ? t('asleepFor') : t('awakeFor')}</h3>
+    <div class="big-timer" id="st">${since ? dur(Date.now() - since) : '–'}</div>
+    <p class="muted center">${r ? t('wokeUpWhen') : t('fellAsleepWhen')}</p>
+    <div class="choice offsets">${offsets.map((m) => `<button data-m="${m}" class="${m === 0 ? 'suggest' : ''}">${m === 0 ? t('now') : t('minAgo', { m })}</button>`).join('')}</div>
+    ${r ? `<div class="sheet-actions"><button class="danger" id="sc">${t('cancelSleep')}</button></div>` : ''}`, (s) => {
+    if (since) sheetTimer = setInterval(() => { const el = s.querySelector('#st'); if (el) el.textContent = dur(Date.now() - since); }, 1000);
+    s.querySelectorAll('[data-m]').forEach((b) => b.onclick = () => {
+      const at = Date.now() - b.dataset.m * MIN; closeSheet();
+      if (r) act(() => updU(r, { end: at }), t('stopSleep'));
+      else act(() => addU({ type: 'sleep', start: at, end: null }), t('sleeping'));
+    });
+    s.querySelector('#sc')?.addEventListener('click', () => { closeSheet(); act(() => delU(r), t('deleted')); });
+  });
 }
 
 function onNursing() {
@@ -152,12 +194,14 @@ function onNursing() {
       <div class="sheet-actions">
         <button class="ghost" id="ns">${t('switchSide', { s: sideName(other(r.side)) })}</button>
         <button class="primary" id="nx">${t('stop')}</button>
-      </div>`, (s) => {
+      </div>
+      <div class="sheet-actions"><button class="danger" id="nc">${t('cancelEntry')}</button></div>`, (s) => {
       sheetTimer = setInterval(() => { const el = s.querySelector('#nt'); if (el) el.textContent = dur(Date.now() - r.start); }, 1000);
-      s.querySelector('#nx').onclick = () => { closeSheet(); act(store.update(r.id, { end: Date.now() })); };
-      s.querySelector('#ns').onclick = async () => {
+      s.querySelector('#nx').onclick = () => { closeSheet(); act(() => updU(r, { end: Date.now() })); };
+      s.querySelector('#nc').onclick = () => { closeSheet(); act(() => delU(r), t('deleted')); };
+      s.querySelector('#ns').onclick = () => {
         closeSheet(); const now = Date.now();
-        await act(Promise.all([store.update(r.id, { end: now }), store.add({ type: 'nursing', side: other(r.side), start: now, end: null })]), sideName(other(r.side)));
+        act(async () => { const u1 = await updU(r, { end: now }); const u2 = await addU({ type: 'nursing', side: other(r.side), start: now, end: null }); return () => { u2(); u1(); }; }, sideName(other(r.side)));
       };
     });
     return;
@@ -171,7 +215,7 @@ function onNursing() {
       <button data-side="R" class="${next === 'R' ? 'suggest' : ''}">${t('right')}</button>
     </div>`, (s) => {
     s.querySelectorAll('[data-side]').forEach((b) => b.onclick = () => {
-      closeSheet(); act(store.add({ type: 'nursing', side: b.dataset.side, start: Date.now(), end: null }), t('nursingNow'));
+      closeSheet(); act(() => addU({ type: 'nursing', side: b.dataset.side, start: Date.now(), end: null }), t('nursingNow'));
     });
   });
 }
@@ -182,7 +226,7 @@ function onBottle() {
   openSheet(`<h3>${t('howMuch')}</h3>
     <div class="choice three">${opts.map((v) => `<button data-ml="${v}" class="${v === lastMl ? 'suggest' : ''}">${v} ml</button>`).join('')}</div>
     <div class="inline"><input id="mlc" type="number" inputmode="numeric" min="1" max="500" placeholder="ml" value="${lastMl && !opts.includes(lastMl) ? lastMl : ''}"><button class="primary" id="mls">${t('save')}</button></div>`, (s) => {
-    const save = (ml) => { if (!(ml > 0)) return; closeSheet(); act(store.add({ type: 'bottle', ml, start: Date.now(), end: Date.now() })); };
+    const save = (ml) => { if (!(ml > 0)) return; closeSheet(); act(() => addU({ type: 'bottle', ml, start: Date.now(), end: Date.now() })); };
     s.querySelectorAll('[data-ml]').forEach((b) => b.onclick = () => save(+b.dataset.ml));
     s.querySelector('#mls').onclick = () => save(+s.querySelector('#mlc').value);
   });
@@ -192,7 +236,7 @@ function onDiaper() {
   openSheet(`<h3>${t('whichDiaper')}</h3>
     <div class="choice three">${['pee', 'poo', 'both'].map((k) => `<button data-k="${k}">${t(k)}</button>`).join('')}</div>`, (s) => {
     s.querySelectorAll('[data-k]').forEach((b) => b.onclick = () => {
-      closeSheet(); act(store.add({ type: 'diaper', kind: b.dataset.k, start: Date.now(), end: Date.now() }));
+      closeSheet(); act(() => addU({ type: 'diaper', kind: b.dataset.k, start: Date.now(), end: Date.now() }));
     });
   });
 }
@@ -221,7 +265,7 @@ function openEditor(e) {
     if (e.side) s.querySelector('#eside').value = e.side;
     if (e.kind) s.querySelector('#ekind').value = e.kind;
     s.querySelector('#ec')?.addEventListener('click', closeSheet);
-    s.querySelector('#ed')?.addEventListener('click', () => { if (confirm(t('confirmDelete'))) { closeSheet(); act(store.remove(e.id), t('deleted')); } });
+    s.querySelector('#ed')?.addEventListener('click', () => { closeSheet(); act(() => delU(e), t('deleted')); });
     s.querySelector('#ev').onclick = () => {
       const start = fromLocalInput(s.querySelector('#es').value) || Date.now();
       const out = { type: e.type, start };
@@ -233,15 +277,17 @@ function openEditor(e) {
       if (e.type === 'bottle') { out.ml = +s.querySelector('#eml').value; if (!(out.ml > 0)) return; }
       if (e.type === 'diaper') out.kind = s.querySelector('#ekind').value;
       closeSheet();
-      act(isNew ? store.add(out) : store.update(e.id, out));
+      act(() => (isNew ? addU(out) : updU(e, out)));
     };
   });
 }
 
 $('#history-list').onclick = (ev) => {
   const row = ev.target.closest('.row'); if (!row) return;
-  const e = events.find((x) => x.id === row.dataset.id); if (e) openEditor(e);
+  const id = row.dataset.id.startsWith('wake-') ? row.dataset.id.slice(5) : row.dataset.id;
+  const e = events.find((x) => x.id === id); if (e) openEditor(e);
 };
+$('#filters').onclick = (ev) => { const b = ev.target.closest('[data-f]'); if (b) { filter = b.dataset.f; renderHistory(); } };
 $('#btn-add').onclick = () => {
   openSheet(`<h3>${t('which')}</h3><div class="choice two">${['sleep', 'nursing', 'bottle', 'diaper'].map((k) => `<button data-t="${k}">${ICON[k]} ${t(k)}</button>`).join('')}</div>`, (s) => {
     s.querySelectorAll('[data-t]').forEach((b) => b.onclick = () => {
