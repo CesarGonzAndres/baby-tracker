@@ -158,12 +158,15 @@ function renderHome() {
   }
   $('#baby-name').textContent = settings.babyName || t('appName');
   $('#baby-age').textContent = ageLabel(ageDays());
+  document.querySelector('.tiles').classList.toggle('no-nursing', !showNursing());
   renderNap();
 }
 
 // ---------- history ----------
 const ICON = { sleep: '☾', wake: '☀', nursing: '♡', bottle: '🍼', diaper: '◌' };
 let filter = 'all';
+const showNursing = () => settings.showNursing !== false; // on unless turned off in Settings
+const types = () => ['sleep', 'nursing', 'bottle', 'diaper'].filter((k) => k !== 'nursing' || showNursing());
 function detail(e) {
   if (e.type === 'sleep' || e.type === 'wake') return e.end ? dur(e.end - e.start) : `${t('running')} · ${dur(Date.now() - e.start)}`;
   if (e.type === 'nursing') return `${sideName(e.side)} · ${e.end ? dur(e.end - e.start) : t('running')}`;
@@ -178,7 +181,8 @@ function dayLabel(ts) {
 }
 function renderHistory() {
   const list = $('#history-list');
-  $('#filters').innerHTML = ['all', 'sleep', 'wake', 'nursing', 'bottle', 'diaper']
+  if (filter === 'nursing' && !showNursing()) filter = 'all';
+  $('#filters').innerHTML = ['all', 'sleep', 'wake', 'nursing', 'bottle', 'diaper'].filter((f) => f !== 'nursing' || showNursing())
     .map((f) => `<button data-f="${f}" class="${f === filter ? 'on' : ''}">${f === 'all' ? t('all') : ICON[f] + ' ' + t(f)}</button>`).join('');
   const all = [...events, ...wakeWindows()].sort((a, b) => b.start - a.start);
   const shown = filter === 'all' ? all : all.filter((e) => e.type === filter);
@@ -365,7 +369,7 @@ $('#history-list').onclick = (ev) => {
 };
 $('#filters').onclick = (ev) => { const b = ev.target.closest('[data-f]'); if (b) { filter = b.dataset.f; renderHistory(); } };
 $('#btn-add').onclick = () => {
-  openSheet(`<h3>${t('which')}</h3><div class="choice two">${['sleep', 'nursing', 'bottle', 'diaper'].map((k) => `<button data-t="${k}">${ICON[k]} ${t(k)}</button>`).join('')}</div>`, (s) => {
+  openSheet(`<h3>${t('which')}</h3><div class="choice two">${types().map((k) => `<button data-t="${k}">${ICON[k]} ${t(k)}</button>`).join('')}</div>`, (s) => {
     s.querySelectorAll('[data-t]').forEach((b) => b.onclick = () => {
       const type = b.dataset.t, now = Date.now();
       const draft = { type, start: now - (type === 'sleep' ? HOUR : type === 'nursing' ? 15 * MIN : 0), end: now };
@@ -387,6 +391,7 @@ document.querySelectorAll('nav button').forEach((b) => b.onclick = () => {
 $('#set-lang').onchange = (e) => { setLang(e.target.value); render(); renderSettings(); };
 document.querySelectorAll('[data-lang]').forEach((b) => b.onclick = () => { setLang(b.dataset.lang); $('#set-lang').value = getLang(); });
 $('#set-name').onchange = (e) => store.saveSettings({ babyName: e.target.value.trim() });
+$('#set-nursing').onchange = (e) => store.saveSettings({ showNursing: e.target.checked });
 $('#set-birth').onchange = (e) => store.saveSettings({ birthDate: e.target.value });
 $('#set-notify').onchange = async (e) => {
   if (e.target.checked) {
@@ -404,6 +409,7 @@ function renderSettings() {
   $('#set-name').value = settings.babyName || '';
   $('#set-name').placeholder = t('appName');
   $('#set-birth').value = settings.birthDate || '';
+  $('#set-nursing').checked = showNursing();
   $('#set-notify').checked = localStorage.getItem('notify') === '1';
   $('#notify-note').textContent = settings.birthDate ? t('notifyNote') : t('needBirth');
   $('#who').textContent = store?.user && !isLocal ? t('signedInAs', { e: store.user.email }) : '';
@@ -421,7 +427,7 @@ async function boot() {
     if (!user) { $('#app').classList.add('hidden'); $('#login').classList.remove('hidden'); return; }
     $('#login').classList.add('hidden'); $('#app').classList.remove('hidden');
     renderSettings();
-    store.subscribeSettings((s) => { settings = s; renderHome(); renderSettings(); scheduleNapAlert(); });
+    store.subscribeSettings((s) => { settings = s; render(); renderSettings(); });
     unsub = store.subscribe((evs) => { events = evs; render(); }, (err) => {
       console.error(err);
       if (err.code === 'permission-denied') { $('#login-error').textContent = t('notAllowed'); store.logout(); }
