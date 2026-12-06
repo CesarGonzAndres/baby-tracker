@@ -1,0 +1,296 @@
+import { t, setLang, getLang, applyStatic } from './i18n.js';
+import { createStore, isLocal } from './store.js';
+
+const $ = (s) => document.querySelector(s);
+const MIN = 60000, HOUR = 60 * MIN, DAY = 24 * HOUR;
+let store, events = [], settings = {}, unsub = null;
+
+// ---------- formatting ----------
+function dur(ms) {
+  ms = Math.max(0, ms);
+  if (ms < MIN) return getLang() === 'es' ? '<1m' : '<1m';
+  const d = Math.floor(ms / DAY), h = Math.floor((ms % DAY) / HOUR), m = Math.floor((ms % HOUR) / MIN);
+  if (d) return `${d}d ${h}h`;
+  if (h) return `${h}h ${String(m).padStart(2, '0')}m`;
+  return `${m}m`;
+}
+const ago = (ts) => (Date.now() - ts < MIN ? t('justNow') : t('ago', { t: dur(Date.now() - ts) }));
+const clock = (ts) => new Date(ts).toLocaleTimeString(getLang(), { hour: '2-digit', minute: '2-digit' });
+const sideName = (s) => t(s === 'L' ? 'left' : 'right');
+const other = (s) => (s === 'L' ? 'R' : 'L');
+const startOfToday = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime(); };
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+// ---------- derived state ----------
+const ofType = (type) => events.filter((e) => e.type === type); // events are newest first
+const running = (type) => ofType(type).find((e) => e.end == null);
+const lastDone = (type) => ofType(type).find((e) => e.end != null);
+function todayCount(type) {
+  const t0 = startOfToday();
+  const list = ofType(type).filter((e) => e.start >= t0);
+  if (type !== 'nursing') return list.length;
+  // a side switch creates a new entry right after the last one; count it as one feed
+  return list.filter((e, i) => { const prev = list[i + 1]; return !(prev && prev.end && e.start - prev.end < 5 * MIN); }).length;
+}
+
+// ---------- home ----------
+function renderHome() {
+  const now = Date.now();
+  const sleepRun = running('sleep'), sleepLast = lastDone('sleep');
+  if (sleepRun) {
+    $('#hero-label').textContent = t('asleepFor');
+    $('#hero-time').textContent = dur(now - sleepRun.start);
+    $('#hero-sub').textContent = clock(sleepRun.start);
+  } else if (sleepLast) {
+    $('#hero-label').textContent = t('awakeFor');
+    $('#hero-time').textContent = dur(now - sleepLast.end);
+    $('#hero-sub').textContent = t('lastSlept', { d: dur(sleepLast.end - sleepLast.start) });
+  } else {
+    $('#hero-label').textContent = '';
+    $('#hero-time').textContent = '☾';
+    $('#hero-sub').textContent = t('noData');
+  }
+
+  // sleep tile
+  const sleepTile = document.querySelector('[data-type=sleep]');
+  sleepTile.classList.toggle('active', !!sleepRun);
+  $('#sleep-icon').textContent = sleepRun ? '■' : '▶';
+  $('#sleep-title').textContent = sleepRun ? t('sleeping') : t('sleep');
+  $('#sleep-sub').textContent = sleepRun ? dur(now - sleepRun.start)
+    : sleepLast ? `${ago(sleepLast.end)} · ${dur(sleepLast.end - sleepLast.start)}` : t('never');
+
+  // nursing tile
+  const nRun = running('nursing'), nLast = lastDone('nursing');
+  document.querySelector('[data-type=nursing]').classList.toggle('active', !!nRun);
+  $('#nursing-title').textContent = nRun ? t('nursingNow') : t('nursing');
+  if (nRun) $('#nursing-sub').textContent = `${t(nRun.side)} · ${dur(now - nRun.start)}`;
+  else if (nLast) $('#nursing-sub').textContent = `${ago(nLast.end)} · ${dur(nLast.end - nLast.start)} · ${t(nLast.side)}`;
+  else $('#nursing-sub').textContent = t('never');
+
+  const b = ofType('bottle')[0];
+  $('#bottle-sub').textContent = b ? `${ago(b.start)} · ${b.ml} ml` : t('never');
+
+  const d = ofType('diaper')[0];
+  $('#diaper-sub').textContent = d ? `${ago(d.start)} · ${t(d.kind)}` : t('never');
+
+  for (const type of ['sleep', 'nursing', 'bottle', 'diaper']) {
+    const c = todayCount(type);
+    $(`#${type}-count`).textContent = c || '';
+  }
+  $('#baby-name').textContent = settings.babyName || t('appName');
+}
+
+// ---------- history ----------
+const ICON = { sleep: '☾', nursing: '♡', bottle: '🍼', diaper: '◌' };
+function detail(e) {
+  if (e.type === 'sleep') return e.end ? dur(e.end - e.start) : t('running');
+  if (e.type === 'nursing') return `${sideName(e.side)} · ${e.end ? dur(e.end - e.start) : t('running')}`;
+  if (e.type === 'bottle') return `${e.ml} ml`;
+  return t(e.kind);
+}
+function dayLabel(ts) {
+  const t0 = startOfToday();
+  if (ts >= t0) return t('today');
+  if (ts >= t0 - DAY) return t('yesterday');
+  return new Date(ts).toLocaleDateString(getLang(), { weekday: 'long', day: 'numeric', month: 'short' });
+}
+function renderHistory() {
+  const list = $('#history-list');
+  if (!events.length) { list.innerHTML = `<p class="muted">${t('empty')}</p>`; return; }
+  let html = '', lastDay = '';
+  for (const e of events.slice(0, 300)) {
+    const day = dayLabel(e.start);
+    if (day !== lastDay) { html += `<h3>${esc(day)}</h3>`; lastDay = day; }
+    const time = clock(e.start) + (e.end && e.type !== 'bottle' && e.type !== 'diaper' ? `–${clock(e.end)}` : '');
+    html += `<button class="row" data-id="${esc(e.id)}">
+      <span class="row-icon">${ICON[e.type]}</span>
+      <span class="row-main"><b>${esc(t(e.type))}</b><small>${esc(detail(e))}${e.by ? ' · ' + esc(t('by', { n: e.by })) : ''}</small></span>
+      <span class="row-time">${esc(time)}</span></button>`;
+  }
+  list.innerHTML = html;
+}
+
+function render() { renderHome(); if (!$('#view-history').classList.contains('hidden')) renderHistory(); }
+
+// ---------- sheet (bottom panel) ----------
+function openSheet(html, bind) {
+  $('#sheet').innerHTML = html;
+  $('#sheet').classList.remove('hidden');
+  $('#sheet-backdrop').classList.remove('hidden');
+  bind?.($('#sheet'));
+}
+function closeSheet() { $('#sheet').classList.add('hidden'); $('#sheet-backdrop').classList.add('hidden'); clearInterval(sheetTimer); }
+let sheetTimer;
+$('#sheet-backdrop').onclick = closeSheet;
+
+function toast(msg) {
+  const el = $('#toast'); el.textContent = msg; el.classList.remove('hidden');
+  clearTimeout(toast._t); toast._t = setTimeout(() => el.classList.add('hidden'), 1800);
+}
+const vibrate = () => navigator.vibrate?.(15);
+async function act(p, msg = t('saved')) {
+  try { await p; vibrate(); toast(msg); } catch (e) { console.error(e); toast(e.message || 'Error'); }
+}
+
+// ---------- tile actions ----------
+function onSleep() {
+  const r = running('sleep');
+  if (r) act(store.update(r.id, { end: Date.now() }), t('stopSleep'));
+  else act(store.add({ type: 'sleep', start: Date.now(), end: null }), t('sleeping'));
+}
+
+function onNursing() {
+  const r = running('nursing');
+  if (r) {
+    openSheet(`<h3>${t('nursingNow')}</h3>
+      <div class="big-timer" id="nt">${dur(Date.now() - r.start)}</div>
+      <p class="muted center">${sideName(r.side)}</p>
+      <div class="sheet-actions">
+        <button class="ghost" id="ns">${t('switchSide', { s: sideName(other(r.side)) })}</button>
+        <button class="primary" id="nx">${t('stop')}</button>
+      </div>`, (s) => {
+      sheetTimer = setInterval(() => { const el = s.querySelector('#nt'); if (el) el.textContent = dur(Date.now() - r.start); }, 1000);
+      s.querySelector('#nx').onclick = () => { closeSheet(); act(store.update(r.id, { end: Date.now() })); };
+      s.querySelector('#ns').onclick = async () => {
+        closeSheet(); const now = Date.now();
+        await act(Promise.all([store.update(r.id, { end: now }), store.add({ type: 'nursing', side: other(r.side), start: now, end: null })]), sideName(other(r.side)));
+      };
+    });
+    return;
+  }
+  const last = ofType('nursing')[0];
+  const next = last ? other(last.side) : 'L';
+  openSheet(`<h3>${t('nursing')}</h3>
+    ${last ? `<p class="muted center">${t('nextSide', { s: sideName(next) })}</p>` : ''}
+    <div class="choice two">
+      <button data-side="L" class="${next === 'L' ? 'suggest' : ''}">${t('left')}</button>
+      <button data-side="R" class="${next === 'R' ? 'suggest' : ''}">${t('right')}</button>
+    </div>`, (s) => {
+    s.querySelectorAll('[data-side]').forEach((b) => b.onclick = () => {
+      closeSheet(); act(store.add({ type: 'nursing', side: b.dataset.side, start: Date.now(), end: null }), t('nursingNow'));
+    });
+  });
+}
+
+function onBottle() {
+  const lastMl = ofType('bottle')[0]?.ml;
+  const opts = [30, 60, 90, 120, 150, 180];
+  openSheet(`<h3>${t('howMuch')}</h3>
+    <div class="choice three">${opts.map((v) => `<button data-ml="${v}" class="${v === lastMl ? 'suggest' : ''}">${v} ml</button>`).join('')}</div>
+    <div class="inline"><input id="mlc" type="number" inputmode="numeric" min="1" max="500" placeholder="ml" value="${lastMl && !opts.includes(lastMl) ? lastMl : ''}"><button class="primary" id="mls">${t('save')}</button></div>`, (s) => {
+    const save = (ml) => { if (!(ml > 0)) return; closeSheet(); act(store.add({ type: 'bottle', ml, start: Date.now(), end: Date.now() })); };
+    s.querySelectorAll('[data-ml]').forEach((b) => b.onclick = () => save(+b.dataset.ml));
+    s.querySelector('#mls').onclick = () => save(+s.querySelector('#mlc').value);
+  });
+}
+
+function onDiaper() {
+  openSheet(`<h3>${t('whichDiaper')}</h3>
+    <div class="choice three">${['pee', 'poo', 'both'].map((k) => `<button data-k="${k}">${t(k)}</button>`).join('')}</div>`, (s) => {
+    s.querySelectorAll('[data-k]').forEach((b) => b.onclick = () => {
+      closeSheet(); act(store.add({ type: 'diaper', kind: b.dataset.k, start: Date.now(), end: Date.now() }));
+    });
+  });
+}
+
+const TAP = { sleep: onSleep, nursing: onNursing, bottle: onBottle, diaper: onDiaper };
+document.querySelectorAll('.tile').forEach((el) => el.onclick = () => TAP[el.dataset.type]());
+
+// ---------- edit / add ----------
+const toLocalInput = (ts) => { const d = new Date(ts); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
+const fromLocalInput = (v) => (v ? new Date(v).getTime() : null);
+
+function openEditor(e) {
+  const isNew = !e.id;
+  const hasEnd = e.type === 'sleep' || e.type === 'nursing';
+  openSheet(`<h3>${ICON[e.type]} ${t(e.type)} · ${isNew ? t('newEntry') : t('editEntry')}</h3>
+    <label class="field">${t('start')}<input id="es" type="datetime-local" value="${toLocalInput(e.start)}"></label>
+    ${hasEnd ? `<label class="field">${t('end')}<input id="ee" type="datetime-local" value="${e.end ? toLocalInput(e.end) : ''}"></label>` : ''}
+    ${e.type === 'nursing' ? `<label class="field">${t('side')}<select id="eside"><option value="L">${t('left')}</option><option value="R">${t('right')}</option></select></label>` : ''}
+    ${e.type === 'bottle' ? `<label class="field">${t('amount')}<input id="eml" type="number" inputmode="numeric" min="1" value="${e.ml || ''}"></label>` : ''}
+    ${e.type === 'diaper' ? `<label class="field">${t('kind')}<select id="ekind">${['pee', 'poo', 'both'].map((k) => `<option value="${k}">${t(k)}</option>`).join('')}</select></label>` : ''}
+    <p class="error" id="eerr"></p>
+    <div class="sheet-actions">
+      ${isNew ? `<button class="ghost" id="ec">${t('cancel')}</button>` : `<button class="danger" id="ed">${t('delete')}</button>`}
+      <button class="primary" id="ev">${t('save')}</button>
+    </div>`, (s) => {
+    if (e.side) s.querySelector('#eside').value = e.side;
+    if (e.kind) s.querySelector('#ekind').value = e.kind;
+    s.querySelector('#ec')?.addEventListener('click', closeSheet);
+    s.querySelector('#ed')?.addEventListener('click', () => { if (confirm(t('confirmDelete'))) { closeSheet(); act(store.remove(e.id), t('deleted')); } });
+    s.querySelector('#ev').onclick = () => {
+      const start = fromLocalInput(s.querySelector('#es').value) || Date.now();
+      const out = { type: e.type, start };
+      if (hasEnd) {
+        out.end = fromLocalInput(s.querySelector('#ee').value);
+        if (out.end != null && out.end <= start) { s.querySelector('#eerr').textContent = t('endBeforeStart'); return; }
+      } else out.end = start;
+      if (e.type === 'nursing') out.side = s.querySelector('#eside').value;
+      if (e.type === 'bottle') { out.ml = +s.querySelector('#eml').value; if (!(out.ml > 0)) return; }
+      if (e.type === 'diaper') out.kind = s.querySelector('#ekind').value;
+      closeSheet();
+      act(isNew ? store.add(out) : store.update(e.id, out));
+    };
+  });
+}
+
+$('#history-list').onclick = (ev) => {
+  const row = ev.target.closest('.row'); if (!row) return;
+  const e = events.find((x) => x.id === row.dataset.id); if (e) openEditor(e);
+};
+$('#btn-add').onclick = () => {
+  openSheet(`<h3>${t('which')}</h3><div class="choice two">${['sleep', 'nursing', 'bottle', 'diaper'].map((k) => `<button data-t="${k}">${ICON[k]} ${t(k)}</button>`).join('')}</div>`, (s) => {
+    s.querySelectorAll('[data-t]').forEach((b) => b.onclick = () => {
+      const type = b.dataset.t, now = Date.now();
+      const draft = { type, start: now - (type === 'sleep' ? HOUR : type === 'nursing' ? 15 * MIN : 0), end: now };
+      if (type === 'nursing') draft.side = 'L';
+      if (type === 'bottle') draft.ml = ofType('bottle')[0]?.ml || 90;
+      if (type === 'diaper') draft.kind = 'pee';
+      openEditor(draft);
+    });
+  });
+};
+
+// ---------- navigation & settings ----------
+document.querySelectorAll('nav button').forEach((b) => b.onclick = () => {
+  document.querySelectorAll('nav button').forEach((x) => x.classList.toggle('active', x === b));
+  document.querySelectorAll('.view').forEach((v) => v.classList.add('hidden'));
+  $(`#view-${b.dataset.view}`).classList.remove('hidden');
+  if (b.dataset.view === 'history') renderHistory();
+});
+$('#set-lang').onchange = (e) => { setLang(e.target.value); render(); renderSettings(); };
+document.querySelectorAll('[data-lang]').forEach((b) => b.onclick = () => { setLang(b.dataset.lang); $('#set-lang').value = getLang(); });
+$('#set-name').onchange = (e) => store.saveSettings({ babyName: e.target.value.trim() });
+$('#btn-logout').onclick = () => store.logout();
+$('#btn-login').onclick = () => store.login().catch((e) => { $('#login-error').textContent = e.message; });
+
+function renderSettings() {
+  $('#set-lang').value = getLang();
+  $('#set-name').value = settings.babyName || '';
+  $('#set-name').placeholder = t('appName');
+  $('#who').textContent = store?.user && !isLocal ? t('signedInAs', { e: store.user.email }) : '';
+  $('#mode-note').textContent = isLocal ? t('localMode') : '';
+  $('#btn-logout').classList.toggle('hidden', isLocal);
+}
+
+// ---------- boot ----------
+async function boot() {
+  applyStatic();
+  store = await createStore();
+  store.onSync((ok) => $('#sync').classList.toggle('pending', !ok));
+  store.onAuth((user) => {
+    unsub?.(); unsub = null;
+    if (!user) { $('#app').classList.add('hidden'); $('#login').classList.remove('hidden'); return; }
+    $('#login').classList.add('hidden'); $('#app').classList.remove('hidden');
+    renderSettings();
+    store.subscribeSettings((s) => { settings = s; renderHome(); renderSettings(); });
+    unsub = store.subscribe((evs) => { events = evs; render(); }, (err) => {
+      console.error(err);
+      if (err.code === 'permission-denied') { $('#login-error').textContent = t('notAllowed'); store.logout(); }
+    });
+  });
+  setInterval(renderHome, 15000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) renderHome(); });
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+boot();
