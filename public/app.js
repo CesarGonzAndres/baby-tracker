@@ -420,5 +420,40 @@ async function boot() {
   setInterval(renderHome, 15000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) renderHome(); });
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  watchForUpdates();
+  pullToRefresh();
 }
+// ---------- updates ----------
+// Each deploy writes a new version.txt. When it changes, reload (unless a panel is open). Data itself is live, this is only for app updates.
+async function fetchVersion() {
+  try { return (await (await fetch('version.txt', { cache: 'no-store' })).text()).trim(); } catch { return null; }
+}
+async function watchForUpdates() {
+  const mine = await fetchVersion();
+  if (!mine) return;
+  const check = async () => {
+    const v = await fetchVersion();
+    if (v && v !== mine && $('#sheet').classList.contains('hidden')) location.reload();
+  };
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
+  setInterval(check, 5 * MIN);
+}
+
+// Installed apps on iPhone have no pull-to-refresh, so add a simple one.
+function pullToRefresh() {
+  let y0 = null;
+  window.addEventListener('touchstart', (e) => { y0 = window.scrollY <= 0 && $('#sheet').classList.contains('hidden') ? e.touches[0].clientY : null; }, { passive: true });
+  window.addEventListener('touchmove', (e) => {
+    if (y0 == null) return;
+    const d = e.touches[0].clientY - y0;
+    document.body.style.transform = d > 0 ? `translateY(${Math.min(d / 3, 60)}px)` : '';
+    document.body.classList.toggle('pulling', d > 150);
+  }, { passive: true });
+  window.addEventListener('touchend', () => {
+    const go = document.body.classList.contains('pulling');
+    document.body.style.transform = ''; document.body.classList.remove('pulling'); y0 = null;
+    if (go) location.reload();
+  });
+}
+
 boot();

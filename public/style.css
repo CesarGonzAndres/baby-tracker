@@ -129,3 +129,6 @@ input, select { font: inherit; color: var(--text); background: var(--bg2); borde
 .tile-time:empty { display: none; }
 .tile.awake .play { border-color: #ffd98a; color: #ffd98a; }
 .tile.active .play { font-size: 20px; }
+
+body { transition: transform .15s; }
+body.pulling::before { content: '↻'; position: fixed; top: -44px; left: 50%; transform: translateX(-50%); color: var(--gold); font-size: 26px; }
