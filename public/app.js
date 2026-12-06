@@ -83,7 +83,11 @@ function renderHome() {
 // ---------- history ----------
 const ICON = { sleep: '☾', nursing: '♡', bottle: '🍼', diaper: '◌' };
 function detail(e) {
-  if (e.type === 'sleep') return e.end ? dur(e.end - e.start) : t('running');
+  if (e.type === 'sleep') {
+    const base = e.end ? dur(e.end - e.start) : t('running');
+    const prev = ofType('sleep').find((x) => x.start < e.start && x.end); // previous finished sleep
+    return prev && e.start > prev.end ? `${base} · ${t('awakeBefore', { d: dur(e.start - prev.end) })}` : base;
+  }
   if (e.type === 'nursing') return `${sideName(e.side)} · ${e.end ? dur(e.end - e.start) : t('running')}`;
   if (e.type === 'bottle') return `${e.ml} ml`;
   return t(e.kind);

@@ -5,7 +5,7 @@ const STR = {
     home: 'Inicio', history: 'Historial', settings: 'Ajustes', add: '+ Agregar',
     sleep: 'Sueño', sleeping: 'Durmiendo', nursing: 'Pecho', nursingNow: 'Dando pecho', bottle: 'Mamadera', diaper: 'Pañal',
     countsHint: 'Los números son el total de hoy.',
-    awakeFor: 'Despierto hace', asleepFor: 'Durmiendo hace', noData: 'Toca una tarjeta para anotar',
+    awakeFor: 'Despierta hace', asleepFor: 'Durmiendo hace', noData: 'Toca una tarjeta para anotar',
     lastSlept: 'Última siesta: {d}', ago: 'hace {t}', justNow: 'recién', never: 'sin registros',
     left: 'Izquierdo', right: 'Derecho', L: 'Izq', R: 'Der', nextSide: 'Siguiente: {s}',
     pee: 'Pipí', poo: 'Caca', both: 'Ambos',
@@ -17,6 +17,7 @@ const STR = {
     localMode: 'Modo de prueba: los datos se guardan solo en este teléfono.',
     saved: 'Guardado', deleted: 'Borrado', by: 'por {n}', offline: 'Sin conexión: se sincroniza al volver', empty: 'Todavía no hay registros.',
     endBeforeStart: 'El fin debe ser después del inicio.',
+    awakeBefore: 'despierta {d} antes',
   },
   en: {
     appName: 'Baby', loginText: 'Sign in with your Google account to view and log.', loginBtn: 'Sign in with Google',
@@ -36,6 +37,7 @@ const STR = {
     localMode: 'Test mode: data is saved on this phone only.',
     saved: 'Saved', deleted: 'Deleted', by: 'by {n}', offline: 'Offline: will sync when back', empty: 'No entries yet.',
     endBeforeStart: 'End must be after start.',
+    awakeBefore: 'awake {d} before',
   },
 };
 
