@@ -1,5 +1,6 @@
 import { t, setLang, getLang, applyStatic } from './i18n.js';
 import { createStore, isLocal } from './store.js';
+import { summary } from './stats.js';
 
 const $ = (s) => document.querySelector(s);
 const MIN = 60000, HOUR = 60 * MIN, DAY = 24 * HOUR;
@@ -200,7 +201,95 @@ function renderHistory() {
   list.innerHTML = html;
 }
 
-function render() { scheduleNapAlert(); renderHome(); if (!$('#view-history').classList.contains('hidden')) renderHistory(); }
+function render() {
+  scheduleNapAlert(); renderHome();
+  if (!$('#view-history').classList.contains('hidden')) renderHistory();
+  if (!$('#view-summary').classList.contains('hidden')) renderSummary();
+}
+
+// ---------- summary ----------
+let period = 'week';
+const hm = (ms) => (ms == null ? '–' : dur(ms));
+const num = (v, d = 1) => (v == null ? '–' : (Math.round(v * 10 ** d) / 10 ** d).toLocaleString(getLang()));
+// Neutral change marker: no good/bad colours, since "more" isn't always better.
+function delta(cur, prev) {
+  if (cur == null || prev == null || prev === 0) return '';
+  const p = Math.round(((cur - prev) / prev) * 100);
+  if (Math.abs(p) < 3) return `<small class="d">${t('same')}</small>`;
+  return `<small class="d">${p > 0 ? '▲' : '▼'} ${Math.abs(p)}%</small>`;
+}
+// Rows: [label, value text, delta html]
+function summaryRows(c, p) {
+  const pv = (f) => (p ? f(p) : null);
+  const rows = {
+    sleep: [
+      [t('sleepPerDay'), hm(c.sleep.perDayMs), delta(c.sleep.perDayMs, pv((x) => x.sleep.perDayMs))],
+      [t('longestSleep'), hm(c.sleep.longestMs), ''],
+      [t('napsPerDay'), `${num(c.sleep.napsPerDay)} · ${hm(c.sleep.avgNapMs)}`, delta(c.sleep.napsPerDay, pv((x) => x.sleep.napsPerDay))],
+      [t('avgWake'), c.wake.count ? hm(c.wake.avgMs) : '–', delta(c.wake.avgMs, pv((x) => x.wake.avgMs))],
+    ],
+    bottle: [
+      [t('mlPerDay'), `${num(c.bottle.perDayMl, 0)} ml`, delta(c.bottle.perDayMl, pv((x) => x.bottle.perDayMl))],
+      [t('bottlesPerDay'), `${num(c.bottle.perDayCount)} · ${c.bottle.avgMl ? num(c.bottle.avgMl, 0) + ' ml' : '–'}`, delta(c.bottle.perDayCount, pv((x) => x.bottle.perDayCount))],
+      [t('gapBetween'), hm(c.bottle.avgGapMs), ''],
+    ],
+    nursing: [
+      [t('nursingPerDay'), `${num(c.nursing.perDayCount)} · ${hm(c.nursing.perDayMs)}`, delta(c.nursing.perDayCount, pv((x) => x.nursing.perDayCount))],
+    ],
+    diaper: [
+      [t('diapersPerDay'), num(c.diaper.perDay), delta(c.diaper.perDay, pv((x) => x.diaper.perDay))],
+      [t('peePerDay'), num(c.diaper.peePerDay), delta(c.diaper.peePerDay, pv((x) => x.diaper.peePerDay))],
+      [t('pooPerDay'), num(c.diaper.pooPerDay), delta(c.diaper.pooPerDay, pv((x) => x.diaper.pooPerDay))],
+    ],
+  };
+  if (!showNursing()) delete rows.nursing;
+  return rows;
+}
+function bars(series, key, fmt) {
+  const max = Math.max(1, ...series.map((s) => s[key]));
+  return `<div class="bars">${series.map((s) => `<div class="bar"><i style="height:${Math.round((s[key] / max) * 62)}%"></i><b>${fmt(s[key])}</b><small>${new Date(s.from).toLocaleDateString(getLang(), { weekday: 'narrow' })}</small></div>`).join('')}</div>`;
+}
+function renderSummary() {
+  document.querySelectorAll('#period button').forEach((b) => b.classList.toggle('on', b.dataset.p === period));
+  const { cur, prev, series } = summary(events, period, Date.now());
+  const body = $('#summary-body');
+  if (!cur) { body.innerHTML = `<p class="muted">${t('summaryEmpty')}</p>`; return; }
+  const rows = summaryRows(cur, prev);
+  const card = (icon, title, list, extra = '') => `<section class="card"><h3>${icon} ${esc(title)}</h3>${list.map(([l, v, d]) => `<div class="stat"><span>${esc(l)}</span><b>${esc(v)}</b>${d || '<small></small>'}</div>`).join('')}${extra}</section>`;
+  const note = period === 'week'
+    ? `<p class="muted small center">${cur.days < 7 ? t('daysSoFar', { n: cur.days }) + ' · ' : ''}${prev ? t('vsPrev') : t('noPrev')}</p>`
+    : `<p class="muted small center">${t('todaySoFar')}</p>`;
+  body.innerHTML = note
+    + card('☾', t('sleep'), rows.sleep, series ? `<p class="chart-t">${t('sleepHoursByDay')}</p>${bars(series, 'sleep', (v) => num(v / HOUR) + 'h')}` : '')
+    + card('🍼', t('bottle'), rows.bottle, series ? `<p class="chart-t">${t('mlByDay')}</p>${bars(series, 'ml', (v) => v || '')}` : '')
+    + (rows.nursing ? card('♡', t('nursing'), rows.nursing) : '')
+    + card('◌', t('diaper'), rows.diaper)
+    + `<p class="muted small center">${t('notMedical')}</p>`;
+}
+function summaryText() {
+  const { cur, prev } = summary(events, period, Date.now());
+  if (!cur) return '';
+  const rows = summaryRows(cur, prev);
+  const name = settings.babyName || t('appName');
+  const head = `${name}${ageDays() != null ? ' (' + ageLabel(ageDays()) + ')' : ''} · ${period === 'week' ? t('periodWeek') : t('periodDay')}`;
+  const strip = (h) => h.replace(/<[^>]+>/g, '');
+  const lines = [head, ''];
+  for (const [key, list] of Object.entries(rows)) {
+    lines.push(t(key === 'sleep' ? 'sleep' : key === 'bottle' ? 'bottle' : key === 'nursing' ? 'nursing' : 'diaper').toUpperCase());
+    for (const [l, v, d] of list) lines.push(`- ${l}: ${v}${strip(d) ? ' (' + strip(d) + ')' : ''}`);
+    lines.push('');
+  }
+  lines.push(t('notMedical'));
+  return lines.join('\n');
+}
+$('#period').onclick = (ev) => { const b = ev.target.closest('[data-p]'); if (b) { period = b.dataset.p; renderSummary(); } };
+$('#btn-share').onclick = async () => {
+  const text = summaryText(); if (!text) return toast(t('summaryEmpty'));
+  try {
+    if (navigator.share) await navigator.share({ title: t('summary'), text });
+    else { await navigator.clipboard.writeText(text); toast(t('copied')); }
+  } catch (e) { if (e.name !== 'AbortError') { try { await navigator.clipboard.writeText(text); toast(t('copied')); } catch { toast(t('shareFailed')); } } }
+};
 
 // ---------- sheet (bottom panel) ----------
 function openSheet(html, bind) {
@@ -387,6 +476,7 @@ document.querySelectorAll('nav button').forEach((b) => b.onclick = () => {
   document.querySelectorAll('.view').forEach((v) => v.classList.add('hidden'));
   $(`#view-${b.dataset.view}`).classList.remove('hidden');
   if (b.dataset.view === 'history') renderHistory();
+  if (b.dataset.view === 'summary') renderSummary();
 });
 $('#set-lang').onchange = (e) => { setLang(e.target.value); render(); renderSettings(); };
 document.querySelectorAll('[data-lang]').forEach((b) => b.onclick = () => { setLang(b.dataset.lang); $('#set-lang').value = getLang(); });

@@ -81,6 +81,18 @@
       <div id="history-list"></div>
     </main>
 
+    <main id="view-summary" class="view hidden">
+      <div class="history-head">
+        <h2 data-i18n="summary"></h2>
+        <button id="btn-share" class="ghost" data-i18n="share"></button>
+      </div>
+      <div class="filters" id="period">
+        <button data-p="day" data-i18n="periodDay"></button>
+        <button data-p="week" class="on" data-i18n="periodWeek"></button>
+      </div>
+      <div id="summary-body"></div>
+    </main>
+
     <main id="view-settings" class="view hidden">
       <h2 data-i18n="settings"></h2>
       <label class="field"><span data-i18n="babyName"></span>
@@ -106,6 +118,7 @@
     <nav>
       <button data-view="home" class="active"><span>⌂</span><b data-i18n="home"></b></button>
       <button data-view="history"><span>☰</span><b data-i18n="history"></b></button>
+      <button data-view="summary"><span>▤</span><b data-i18n="summary"></b></button>
       <button data-view="settings"><span>⚙</span><b data-i18n="settings"></b></button>
     </nav>
   </div>
