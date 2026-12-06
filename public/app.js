@@ -106,6 +106,16 @@ function scheduleNapAlert() {
 }
 
 // ---------- home ----------
+// Two boxes that are always on screen: how long she slept and how long she's been awake.
+// The one that is happening now is highlighted; the other shows the last finished one.
+function setStrip(boxes) {
+  const el = $('#strip');
+  el.classList.toggle('hidden', !boxes);
+  document.querySelector('.hero').classList.toggle('has-strip', !!boxes); // the boxes replace the big number
+  if (!boxes) return;
+  el.innerHTML = boxes.map((b) => `<div class="box ${b.on ? 'on' : ''}"><small>${b.icon} ${esc(b.label)}</small><b>${esc(b.val)}</b><small>${esc(b.sub)}</small></div>`).join('');
+}
+
 function renderHome() {
   const now = Date.now();
   const sleepRun = running('sleep'), sleepLast = lastDone('sleep');
@@ -113,28 +123,34 @@ function renderHome() {
     $('#hero-label').textContent = t('asleepFor');
     $('#hero-time').textContent = dur(now - sleepRun.start);
     const w = wakeWindows().find((x) => x.end === sleepRun.start);
-    $('#hero-sub').textContent = clock(sleepRun.start) + (w ? ' · ' + t('lastWake', { d: dur(w.end - w.start) }) : '');
+    $('#hero-sub').textContent = t('since', { t: clock(sleepRun.start) });
+    setStrip([
+      { on: true, icon: '☾', label: t('sleeping'), val: dur(now - sleepRun.start), sub: t('since', { t: clock(sleepRun.start) }) },
+      { icon: '☀', label: t('wasAwake'), val: w ? dur(w.end - w.start) : '–', sub: w ? `${clock(w.start)}–${clock(w.end)}` : '' },
+    ]);
   } else if (sleepLast) {
     $('#hero-label').textContent = t('awakeFor');
     $('#hero-time').textContent = dur(now - sleepLast.end);
-    const prevWake = wakeWindows().find((w) => w.end != null);
-    $('#hero-sub').textContent = t('lastSlept', { d: dur(sleepLast.end - sleepLast.start) })
-      + (prevWake ? ' · ' + t('lastWake', { d: dur(prevWake.end - prevWake.start) }) : '');
+    $('#hero-sub').textContent = t('since', { t: clock(sleepLast.end) });
+    setStrip([
+      { icon: '☾', label: t('slept'), val: dur(sleepLast.end - sleepLast.start), sub: `${clock(sleepLast.start)}–${clock(sleepLast.end)}` },
+      { on: true, icon: '☀', label: t('wake'), val: dur(now - sleepLast.end), sub: t('since', { t: clock(sleepLast.end) }) },
+    ]);
   } else {
     $('#hero-label').textContent = '';
     $('#hero-time').textContent = '☾';
     $('#hero-sub').textContent = t('noData');
+    setStrip(null);
   }
 
   // sleep tile
   const sleepTile = document.querySelector('[data-type=sleep]');
   sleepTile.classList.toggle('active', !!sleepRun);
   sleepTile.classList.toggle('awake', !sleepRun && !!sleepLast);
-  $('#sleep-icon').textContent = sleepRun ? '☾' : sleepLast ? '☀' : '▶';
-  $('#sleep-title').textContent = sleepRun ? t('sleeping') : sleepLast ? t('wake') : t('sleep');
-  $('#sleep-time').textContent = sleepRun ? t('since', { t: clock(sleepRun.start) }) : sleepLast ? t('since', { t: clock(sleepLast.end) }) : '';
-  $('#sleep-sub').textContent = sleepRun ? dur(now - sleepRun.start)
-    : sleepLast ? `${dur(now - sleepLast.end)} · ${t('nap')} ${clock(sleepLast.start)}–${clock(sleepLast.end)}` : t('never');
+  $('#sleep-icon').textContent = sleepRun ? '■' : '▶';
+  $('#sleep-title').textContent = t('sleep');
+  $('#sleep-time').textContent = '';
+  $('#sleep-sub').textContent = sleepRun ? t('tapToWake') : t('tapToSleep');
 
   // nursing tile
   const nRun = running('nursing'), nLast = lastDone('nursing');

@@ -152,3 +152,18 @@ body.pulling::before { content: '↻'; position: fixed; top: -44px; left: 50%; t
 .bar:last-child i { background: var(--gold); }
 .bar b { font-size: 10px; font-weight: 600; margin-bottom: 2px; order: -1; color: var(--muted); }
 .bar small { font-size: 10px; color: var(--muted); margin-top: 4px; }
+
+.strip { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 16px 0 0; text-align: left; }
+.strip .box { background: #ffffff0d; border-radius: 18px; padding: 12px 14px; display: flex; flex-direction: column; gap: 2px; border: 2px solid transparent; }
+.strip .box.on { border-color: var(--gold); background: #f2c14e14; }
+.strip .box b { font-size: 26px; font-variant-numeric: tabular-nums; letter-spacing: -.5px; }
+.strip .box small { color: var(--muted); font-size: 12px; }
+.strip .box.on small:first-child { color: var(--gold); font-weight: 600; }
+
+.hero.has-strip .hero-label, .hero.has-strip .hero-time, .hero.has-strip .hero-sub { display: none; }
+.hero.has-strip { padding-top: 18px; }
+.strip .box b { font-size: 34px; }
+.strip .box.on b { font-size: 38px; }
+
+.strip .box b { font-size: 30px; white-space: nowrap; }
+.strip .box.on b { font-size: 32px; }
