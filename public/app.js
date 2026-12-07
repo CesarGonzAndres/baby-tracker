@@ -174,6 +174,8 @@ function renderHome() {
 // ---------- history ----------
 const ICON = { sleep: '☾', wake: '☀', nursing: '♡', pump: '💧', bottle: '🍼', diaper: '◌' };
 let filter = 'all';
+const FOOD = ['nursing', 'bottle', 'pump'];
+if (!['all', 'sleep', 'wake', 'food', 'diaper'].includes(filter)) filter = 'all';
 const types = () => ['sleep', 'nursing', 'pump', 'bottle', 'diaper'];
 const foodLabel = (e) => (e.type === 'nursing' ? `${t('nursing')} · ${e.end ? dur(e.end - e.start) : t('running')}` : `${t(e.type)} · ${e.ml} ml`);
 const sideLabel = (s) => (s === 'both' ? t('bothSides') : sideName(s));
@@ -197,10 +199,10 @@ function dayLabel(ts) {
 }
 function renderHistory() {
   const list = $('#history-list');
-  $('#filters').innerHTML = ['all', 'sleep', 'wake', 'nursing', 'pump', 'bottle', 'diaper']
-    .map((f) => `<button data-f="${f}" class="${f === filter ? 'on' : ''}">${f === 'all' ? t('all') : ICON[f] + ' ' + t(f)}</button>`).join('');
+  $('#filters').innerHTML = ['all', 'sleep', 'wake', 'food', 'diaper']
+    .map((f) => `<button data-f="${f}" class="${f === filter ? 'on' : ''}">${f === 'all' ? t('all') : (f === 'food' ? '🍼' : ICON[f]) + ' ' + t(f)}</button>`).join('');
   const all = [...events, ...wakeWindows()].sort((a, b) => b.start - a.start);
-  const shown = filter === 'all' ? all : all.filter((e) => e.type === filter);
+  const shown = filter === 'all' ? all : all.filter((e) => (filter === 'food' ? FOOD.includes(e.type) : e.type === filter));
   if (!shown.length) { list.innerHTML = `<p class="muted">${t('empty')}</p>`; return; }
   let html = '', lastDay = '';
   for (const e of shown.slice(0, 300)) {
