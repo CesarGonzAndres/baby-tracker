@@ -180,7 +180,7 @@ const sideLabel = (s) => (s === 'both' ? t('bothSides') : sideName(s));
 function detail(e) {
   if (e.type === 'sleep' || e.type === 'wake') return e.end ? dur(e.end - e.start) : `${t('running')} · ${dur(Date.now() - e.start)}`;
   if (e.type === 'nursing') return `${sideName(e.side)} · ${e.end ? dur(e.end - e.start) : t('running')}`;
-  if (e.type === 'pump') return `${e.ml} ml · ${sideLabel(e.side)}`;
+  if (e.type === 'pump') return `${e.ml} ml`;
   if (e.type === 'bottle') return `${e.ml} ml`;
   return t(e.kind);
 }
@@ -453,7 +453,7 @@ const mlBody = (type, opts, max, sideChoice) => {
 };
 function foodBody(tab) {
   if (tab === 'bottle') return mlBody('bottle', [30, 60, 90, 120, 150, 180], 500, false);
-  if (tab === 'pump') return mlBody('pump', [30, 60, 90, 120, 150], 600, true);
+  if (tab === 'pump') return mlBody('pump', [30, 60, 90, 120, 150], 600, false);
   const last = ofType('nursing')[0];
   const next = last ? other(last.side) : 'L';
   return {
@@ -507,7 +507,6 @@ function openEditor(e) {
     <label class="field">${t('start')}<input id="es" type="datetime-local" value="${toLocalInput(e.start)}"></label>
     ${hasEnd ? `<label class="field">${t('end')}<input id="ee" type="datetime-local" value="${e.end ? toLocalInput(e.end) : ''}"></label>` : ''}
     ${e.type === 'nursing' ? `<label class="field">${t('side')}<select id="eside"><option value="L">${t('left')}</option><option value="R">${t('right')}</option></select></label>` : ''}
-    ${e.type === 'pump' ? `<label class="field">${t('side')}<select id="eside"><option value="L">${t('left')}</option><option value="R">${t('right')}</option><option value="both">${t('bothSides')}</option></select></label>` : ''}
     ${e.type === 'bottle' || e.type === 'pump' ? `<label class="field">${t('amount')}<input id="eml" type="number" inputmode="numeric" min="1" value="${e.ml || ''}"></label>` : ''}
     ${e.type === 'diaper' ? `<label class="field">${t('kind')}<select id="ekind">${['pee', 'poo', 'both'].map((k) => `<option value="${k}">${t(k)}</option>`).join('')}</select></label>` : ''}
     <p class="error" id="eerr"></p>
@@ -515,7 +514,7 @@ function openEditor(e) {
       ${isNew ? `<button class="ghost" id="ec">${t('cancel')}</button>` : `<button class="danger" id="ed">${t('delete')}</button>`}
       <button class="primary" id="ev">${t('save')}</button>
     </div>`, (s) => {
-    if (e.side) s.querySelector('#eside').value = e.side;
+    if (e.side && e.type === 'nursing') s.querySelector('#eside').value = e.side;
     if (e.kind) s.querySelector('#ekind').value = e.kind;
     s.querySelector('#ec')?.addEventListener('click', () => closeSheet());
     s.querySelector('#ed')?.addEventListener('click', () => { closeSheet(); act(() => delU(e), t('deleted')); });
@@ -526,7 +525,7 @@ function openEditor(e) {
         out.end = fromLocalInput(s.querySelector('#ee').value);
         if (out.end != null && out.end <= start) { s.querySelector('#eerr').textContent = t('endBeforeStart'); return; }
       } else out.end = start;
-      if (e.type === 'nursing' || e.type === 'pump') out.side = s.querySelector('#eside').value;
+      if (e.type === 'nursing') out.side = s.querySelector('#eside').value;
       if (e.type === 'bottle' || e.type === 'pump') { out.ml = +s.querySelector('#eml').value; if (!(out.ml > 0)) return; }
       if (e.type === 'diaper') out.kind = s.querySelector('#ekind').value;
       closeSheet();
@@ -547,7 +546,7 @@ $('#btn-add').onclick = () => {
       const type = b.dataset.t, now = Date.now();
       const draft = { type, start: now - (type === 'sleep' ? HOUR : type === 'nursing' ? 15 * MIN : 0), end: now };
       if (type === 'nursing') draft.side = 'L';
-      if (type === 'pump') { draft.side = 'both'; draft.ml = ofType('pump')[0]?.ml || 90; }
+      if (type === 'pump') { draft.ml = ofType('pump')[0]?.ml || 90; }
       if (type === 'bottle') draft.ml = ofType('bottle')[0]?.ml || 90;
       if (type === 'diaper') draft.kind = 'pee';
       openEditor(draft);
