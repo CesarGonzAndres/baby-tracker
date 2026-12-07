@@ -49,25 +49,15 @@
           </span>
           <span class="count" id="sleep-count"></span>
         </button>
-        <button class="tile" data-type="nursing">
-          <span class="count" id="nursing-count"></span>
-          <span class="tile-title" id="nursing-title"></span>
-          <span class="tile-time" id="nursing-time"></span>
-          <span class="tile-sub" id="nursing-sub">–</span>
+        <button class="tile wide" data-type="food">
+          <span class="tile-text">
+            <span class="tile-title" id="food-title"></span>
+            <span class="tile-time" id="food-time"></span>
+            <span class="tile-sub" id="food-sub">–</span>
+          </span>
+          <span class="count" id="food-count"></span>
         </button>
-        <button class="tile" data-type="pump">
-          <span class="count" id="pump-count"></span>
-          <span class="tile-title" data-i18n="pump"></span>
-          <span class="tile-time" id="pump-time"></span>
-          <span class="tile-sub" id="pump-sub">–</span>
-        </button>
-        <button class="tile" data-type="bottle">
-          <span class="count" id="bottle-count"></span>
-          <span class="tile-title" data-i18n="bottle"></span>
-          <span class="tile-time" id="bottle-time"></span>
-          <span class="tile-sub" id="bottle-sub">–</span>
-        </button>
-        <button class="tile" data-type="diaper">
+        <button class="tile wide" data-type="diaper">
           <span class="tile-text">
             <span class="tile-title" data-i18n="diaper"></span>
             <span class="tile-time" id="diaper-time"></span>
@@ -108,7 +98,6 @@
       <label class="field"><span data-i18n="birthDate"></span>
         <input id="set-birth" type="date">
       </label>
-      <label class="check"><input id="set-nursing" type="checkbox"> <span data-i18n="showNursing"></span></label>
       <label class="check"><input id="set-notify" type="checkbox"> <span data-i18n="notifyNap"></span></label>
       <p class="muted small" id="notify-note"></p>
       <label class="field"><span data-i18n="language"></span>
