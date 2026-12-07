@@ -1,6 +1,6 @@
 import { t, setLang, getLang, applyStatic } from './i18n.js';
 import { createStore, isLocal } from './store.js';
-import { summary } from './stats.js';
+import { summary, nightOf, nightOverlap } from './stats.js';
 
 const $ = (s) => document.querySelector(s);
 const MIN = 60000, HOUR = 60 * MIN, DAY = 24 * HOUR;
@@ -177,6 +177,11 @@ let filter = 'all';
 const types = () => ['sleep', 'nursing', 'pump', 'bottle', 'diaper'];
 const foodLabel = (e) => (e.type === 'nursing' ? `${t('nursing')} · ${e.end ? dur(e.end - e.start) : t('running')}` : `${t(e.type)} · ${e.ml} ml`);
 const sideLabel = (s) => (s === 'both' ? t('bothSides') : sideName(s));
+// Night sleep gets a moon, daytime sleep a cloud-sun (the plain sun is already "awake").
+function sleepIcon(e) {
+  const end = e.end ?? Date.now();
+  return nightOverlap(e.start, end, nightOf(settings)) * 2 >= end - e.start ? '🌙' : '🌤️';
+}
 function detail(e) {
   if (e.type === 'sleep' || e.type === 'wake') return e.end ? dur(e.end - e.start) : `${t('running')} · ${dur(Date.now() - e.start)}`;
   if (e.type === 'nursing') return `${sideName(e.side)} · ${e.end ? dur(e.end - e.start) : t('running')}`;
@@ -203,7 +208,7 @@ function renderHistory() {
     if (day !== lastDay) { html += `<h3>${esc(day)}</h3>`; lastDay = day; }
     const time = clock(e.start) + (e.end && e.type !== 'bottle' && e.type !== 'pump' && e.type !== 'diaper' ? `–${clock(e.end)}` : '');
     html += `<button class="row ${e.type === 'wake' ? 'wake' : ''}" data-id="${esc(e.id)}">
-      <span class="row-icon">${ICON[e.type]}</span>
+      <span class="row-icon">${e.type === 'sleep' ? sleepIcon(e) : ICON[e.type]}</span>
       <span class="row-main"><b>${esc(t(e.type))}</b><small>${esc(detail(e))}${e.by ? ' · ' + esc(t('by', { n: e.by })) : ''}</small></span>
       <span class="row-time">${esc(time)}</span></button>`;
   }
@@ -233,6 +238,7 @@ function summaryRows(c, p) {
   const rows = {
     sleep: [
       [t('sleepPerDay'), hm(c.sleep.perDayMs), delta(c.sleep.perDayMs, pv((x) => x.sleep.perDayMs))],
+      [t('nightDay'), `${hm(c.sleep.nightPerDayMs)} · ${hm(c.sleep.dayPerDayMs)}`, delta(c.sleep.nightPerDayMs, pv((x) => x.sleep.nightPerDayMs))],
       [t('longestSleep'), hm(c.sleep.longestMs), ''],
       [t('napsPerDay'), `${num(c.sleep.napsPerDay)} · ${hm(c.sleep.avgNapMs)}`, delta(c.sleep.napsPerDay, pv((x) => x.sleep.napsPerDay))],
       [t('avgWake'), c.wake.count ? hm(c.wake.avgMs) : '–', delta(c.wake.avgMs, pv((x) => x.wake.avgMs))],
@@ -276,6 +282,9 @@ function insights(cur, prev, series) {
     if (ad != null) { const [, lo, hi] = SLEEP_REF.find(([u]) => ad <= u); const h = sl / HOUR; out.push(['', t(h < lo ? 'inSleepBelow' : h > hi ? 'inSleepAbove' : 'inSleepIn', { lo, hi })]); }
     const c = comp ? chg(sl, prev.sleep.perDayMs) : null;
     if (c != null && Math.abs(c) >= 0.1) out.push(['', t(c > 0 ? 'inSleepUp' : 'inSleepDown', { p: pct(c) })]);
+    if (cur.sleep.nightPerDayMs > 0) out.push(['', t('inNightDay', { n: hm(cur.sleep.nightPerDayMs), d: hm(cur.sleep.dayPerDayMs) })]);
+    const cn = comp ? chg(cur.sleep.nightPerDayMs, prev.sleep.nightPerDayMs) : null;
+    if (cn != null && Math.abs(cn) >= 0.1) out.push(['', t(cn > 0 ? 'inNightUp' : 'inNightDown', { p: pct(cn) })]);
     if (cur.sleep.longestMs) out.push(['', t('inLongest', { t: hm(cur.sleep.longestMs) })]);
     if (series) { const best = [...series].sort((a, b) => b.sleep - a.sleep)[0]; if (best && best.sleep > 0) out.push(['', t('inBestDay', { d: new Date(best.from).toLocaleDateString(getLang(), { weekday: 'long' }), h: hm(best.sleep) })]); }
   }
@@ -308,9 +317,14 @@ function bars(series, key, fmt) {
   const max = Math.max(1, ...series.map((s) => s[key]));
   return `<div class="bars">${series.map((s) => `<div class="bar"><i style="height:${Math.round((s[key] / max) * 62)}%"></i><b>${fmt(s[key])}</b><small>${new Date(s.from).toLocaleDateString(getLang(), { weekday: 'narrow' })}</small></div>`).join('')}</div>`;
 }
+function nightBars(series) {
+  const max = Math.max(1, ...series.map((s) => s.sleep));
+  return `<div class="bars">${series.map((s) => `<div class="bar"><b>${s.sleep ? num(s.sleep / HOUR) + 'h' : ''}</b><i class="day" style="height:${Math.round((s.day / max) * 62)}%"></i><i class="night" style="height:${Math.round((s.night / max) * 62)}%"></i><small>${new Date(s.from).toLocaleDateString(getLang(), { weekday: 'narrow' })}</small></div>`).join('')}</div>`
+    + `<p class="legend"><span><i style="background:#2f3a78"></i>${t('nightLabel')}</span><span><i style="background:#5a639c"></i>${t('dayLabel2')}</span></p>`;
+}
 function renderSummary() {
   document.querySelectorAll('#period button').forEach((b) => b.classList.toggle('on', b.dataset.p === period));
-  const { cur, prev, series } = summary(events, period, Date.now());
+  const { cur, prev, series } = summary(events, period, Date.now(), nightOf(settings));
   const body = $('#summary-body');
   if (!cur) { body.innerHTML = `<p class="muted">${t('summaryEmpty')}</p>`; return; }
   const rows = summaryRows(cur, prev);
@@ -321,7 +335,7 @@ function renderSummary() {
   const ins = period === 'week' ? insights(cur, prev, series) : [];
   const insCard = ins.length ? `<section class="card ins"><h3>✨ ${t('insTitle')}</h3>${ins.map(([i, x]) => `<p>${i ? `<span>${i}</span>` : ''}${esc(x)}</p>`).join('')}</section>` : '';
   body.innerHTML = note + insCard
-    + card('☾', t('sleep'), rows.sleep, series ? `<p class="chart-t">${t('sleepHoursByDay')}</p>${bars(series, 'sleep', (v) => num(v / HOUR) + 'h')}` : '')
+    + card('☾', t('sleep'), rows.sleep, series ? `<p class="chart-t">${t('nightByDay')}</p>${nightBars(series)}` : '')
     + card('🍼', t('bottle'), rows.bottle, series ? `<p class="chart-t">${t('mlByDay')}</p>${bars(series, 'ml', (v) => v || '')}` : '')
     + (rows.nursing ? card('♡', t('nursing'), rows.nursing) : '')
     + (rows.pump ? card('💧', t('pump'), rows.pump) : '')
@@ -329,14 +343,14 @@ function renderSummary() {
     + `<p class="muted small center">${t('notMedical')}</p>`;
 }
 function summaryText() {
-  const { cur, prev } = summary(events, period, Date.now());
+  const { cur, prev } = summary(events, period, Date.now(), nightOf(settings));
   if (!cur) return '';
   const rows = summaryRows(cur, prev);
   const name = settings.babyName || t('appName');
   const head = `${name}${ageDays() != null ? ' (' + ageLabel(ageDays()) + ')' : ''} · ${period === 'week' ? t('periodWeek') : t('periodDay')}`;
   const strip = (h) => h.replace(/<[^>]+>/g, '');
   const lines = [head, ''];
-  if (period === 'week') { const ins = insights(cur, prev, summary(events, 'week', Date.now()).series); if (ins.length) { lines.push(t('insTitle').toUpperCase()); ins.forEach(([, x]) => lines.push('- ' + x)); lines.push(''); } }
+  if (period === 'week') { const ins = insights(cur, prev, summary(events, 'week', Date.now(), nightOf(settings)).series); if (ins.length) { lines.push(t('insTitle').toUpperCase()); ins.forEach(([, x]) => lines.push('- ' + x)); lines.push(''); } }
   for (const [key, list] of Object.entries(rows)) {
     lines.push(t(key === 'sleep' ? 'sleep' : key === 'bottle' ? 'bottle' : key === 'nursing' ? 'nursing' : key === 'pump' ? 'pump' : 'diaper').toUpperCase());
     for (const [l, v, d] of list) lines.push(`- ${l}: ${v}${strip(d) ? ' (' + strip(d) + ')' : ''}`);
@@ -567,6 +581,8 @@ document.querySelectorAll('[data-lang]').forEach((b) => b.onclick = () => { setL
 // Tapping the name in the header goes to Settings with the name field ready.
 $('#baby-name').onclick = () => { document.querySelector('nav [data-view=settings]').click(); $('#set-name').focus(); };
 $('#set-name').onchange = (e) => store.saveSettings({ babyName: e.target.value.trim() });
+$('#set-nfrom').onchange = (e) => store.saveSettings({ nightFrom: e.target.value || '19:00' });
+$('#set-nto').onchange = (e) => store.saveSettings({ nightTo: e.target.value || '07:00' });
 $('#set-birth').onchange = (e) => store.saveSettings({ birthDate: e.target.value });
 $('#set-notify').onchange = async (e) => {
   if (e.target.checked) {
@@ -584,6 +600,8 @@ function renderSettings() {
   $('#set-name').value = settings.babyName || '';
   $('#set-name').placeholder = t('appName');
   $('#set-birth').value = settings.birthDate || '';
+  $('#set-nfrom').value = settings.nightFrom || '19:00';
+  $('#set-nto').value = settings.nightTo || '07:00';
   $('#set-notify').checked = localStorage.getItem('notify') === '1';
   $('#notify-note').textContent = settings.birthDate ? t('notifyNote') : t('needBirth');
   $('#who').textContent = store?.user && !isLocal ? t('signedInAs', { e: store.user.email }) : '';

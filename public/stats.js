@@ -9,8 +9,24 @@ const overlap = (s, e, from, to) => Math.max(0, Math.min(e, to) - Math.max(s, fr
 const sum = (a) => a.reduce((x, y) => x + y, 0);
 const avg = (a) => (a.length ? sum(a) / a.length : null);
 
+// Night window as minutes since midnight (default 19:00-07:00). A window that crosses midnight is handled.
+export const DEFAULT_NIGHT = { from: 19 * 60, to: 7 * 60 };
+export const toMin = (hhmm, dflt) => { const m = /^(\d{1,2}):(\d{2})$/.exec(hhmm || ''); return m ? +m[1] * 60 + +m[2] : dflt; };
+export const nightOf = (settings) => ({ from: toMin(settings?.nightFrom, DEFAULT_NIGHT.from), to: toMin(settings?.nightTo, DEFAULT_NIGHT.to) });
+const at = (day, min) => { const d = new Date(day); d.setHours(0, min, 0, 0); return d.getTime(); };
+// Milliseconds of [s, e) that fall inside the night window.
+export function nightOverlap(s, e, night = DEFAULT_NIGHT) {
+  if (!(e > s)) return 0;
+  let total = 0;
+  for (let d = addDays(dayStart(s), -1); d <= e; d = addDays(d, 1)) {
+    const a = at(d, night.from), b = night.from < night.to ? at(d, night.to) : at(addDays(d, 1), night.to);
+    total += overlap(s, e, a, b);
+  }
+  return total;
+}
+
 // Stats for [from, to). `now` closes sleeps/feeds still running.
-export function periodStats(events, from, to, now) {
+export function periodStats(events, from, to, now, night = DEFAULT_NIGHT) {
   const evs = events.filter((e) => e.start < to && (e.end ?? now) >= from);
   const first = events.reduce((m, e) => Math.min(m, e.start), Infinity);
   if (!(first < to)) return null; // nothing logged yet in or before this period
@@ -19,6 +35,8 @@ export function periodStats(events, from, to, now) {
 
   const sleeps = evs.filter((e) => e.type === 'sleep').sort((a, b) => a.start - b.start);
   const sleepMs = sum(sleeps.map((s) => overlap(s.start, s.end ?? now, from, to)));
+  let nightMs = 0;
+  for (const s of sleeps) { const a = Math.max(s.start, from), b = Math.min(s.end ?? now, to); nightMs += nightOverlap(a, b, night); }
   const own = sleeps.filter((s) => s.start >= from && s.start < to); // sleeps that began in the period
   const hour = (ts) => new Date(ts).getHours();
   const isNap = (s) => hour(s.start) >= 7 && hour(s.start) < 19;
@@ -52,6 +70,7 @@ export function periodStats(events, from, to, now) {
     days,
     sleep: {
       perDayMs: sleepMs / days, totalMs: sleepMs, count: own.length,
+      nightPerDayMs: nightMs / days, dayPerDayMs: (sleepMs - nightMs) / days,
       longestMs: own.length ? Math.max(...own.map((s) => (s.end ?? now) - s.start)) : null,
       napsPerDay: naps.length / days, avgNapMs: avg(naps.map((s) => (s.end ?? now) - s.start)),
     },
@@ -64,25 +83,25 @@ export function periodStats(events, from, to, now) {
 }
 
 // Per-day totals for the last n days, oldest first: sleep ms and bottle ml.
-export function dailySeries(events, n, now) {
+export function dailySeries(events, n, now, night = DEFAULT_NIGHT) {
   const today = dayStart(now);
   const out = [];
   for (let i = n - 1; i >= 0; i--) {
     const from = addDays(today, -i), to = addDays(today, -i + 1);
-    let sleep = 0, ml = 0;
+    let sleep = 0, ml = 0, nightMs = 0;
     for (const e of events) {
-      if (e.type === 'sleep') sleep += overlap(e.start, e.end ?? now, from, to);
+      if (e.type === 'sleep') { sleep += overlap(e.start, e.end ?? now, from, to); nightMs += nightOverlap(Math.max(e.start, from), Math.min(e.end ?? now, to), night); }
       else if (e.type === 'bottle' && e.start >= from && e.start < to) ml += e.ml || 0;
     }
-    out.push({ from, sleep, ml });
+    out.push({ from, sleep, ml, night: nightMs, day: sleep - nightMs });
   }
   return out;
 }
 
 // Periods: 'day' = today so far, 'week' = last 7 days incl. today (compared with the 7 before).
-export function summary(events, period, now) {
+export function summary(events, period, now, night = DEFAULT_NIGHT) {
   const today = dayStart(now), tomorrow = addDays(today, 1);
-  if (period === 'day') return { cur: periodStats(events, today, tomorrow, now), prev: null, series: null };
+  if (period === 'day') return { cur: periodStats(events, today, tomorrow, now, night), prev: null, series: null };
   const from = addDays(today, -6), prevFrom = addDays(today, -13);
-  return { cur: periodStats(events, from, tomorrow, now), prev: periodStats(events, prevFrom, from, now), series: dailySeries(events, 7, now) };
+  return { cur: periodStats(events, from, tomorrow, now, night), prev: periodStats(events, prevFrom, from, now, night), series: dailySeries(events, 7, now, night) };
 }

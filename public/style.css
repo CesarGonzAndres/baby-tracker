@@ -171,3 +171,12 @@ body.pulling::before { content: '↻'; position: fixed; top: -44px; left: 50%; t
 
 .card.ins p { margin: 6px 0; line-height: 1.4; }
 .card.ins p span { margin-right: 6px; }
+
+.two-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.bar { gap: 1px; }
+.bar i.day { background: #5a639c; border-radius: 6px 6px 3px 3px; }
+.bar i.night { background: #2f3a78; border-radius: 3px 3px 3px 3px; }
+.bar:last-child i.day { background: var(--gold); }
+.bar:last-child i.night { background: #b8892e; }
+.legend { display: flex; gap: 14px; justify-content: center; font-size: 12px; color: var(--muted); margin: 2px 0 0; }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
