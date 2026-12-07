@@ -1,7 +1,6 @@
 import { t, setLang, getLang, applyStatic } from './i18n.js';
 import { createStore, isLocal } from './store.js';
-import { summary, periodStats, dayStart, addDays } from './stats.js';
-import { feedStatus, feedPhase, suggestedMs, inQuietHours } from './feed.js';
+import { summary } from './stats.js';
 
 const $ = (s) => document.querySelector(s);
 const MIN = 60000, HOUR = 60 * MIN, DAY = 24 * HOUR;
@@ -106,43 +105,6 @@ function scheduleNapAlert() {
   if (wait <= 0) { if (Date.now() <= n.to) fire(); } else napTimer = setTimeout(fire, wait);
 }
 
-// ---------- feeding reminder ----------
-// Time between feeds comes from her age (or the hours set in Settings). The server checker sends the push
-// when the app is closed (scripts/check-feed.mjs); this part only shows it on screen and alerts if the app is open.
-const feedOn = () => settings.feedAlert !== false;
-function renderFeed() {
-  const el = $('#feed'), tile = document.querySelector('[data-type=bottle]');
-  tile.classList.remove('due', 'late');
-  const st = feedStatus(events, settings, Date.now());
-  const phase = feedOn() ? feedPhase(st, Date.now()) : 'none';
-  if (phase === 'none') { el.className = 'nap hidden'; return; }
-  const now = Date.now();
-  if (phase === 'soon') { el.className = 'nap'; el.textContent = t('feedSoon', { a: clock(st.dueAt), in: dur(st.dueAt - now) }); return; }
-  el.className = 'nap ' + (phase === 'late' ? 'late' : 'due');
-  el.textContent = t(showNursing() ? 'feedDueAny' : 'feedDueBottle', { t: dur(now - st.lastStart) });
-  tile.classList.add(phase);
-}
-let feedTimer = null, feedNotifiedFor = null;
-function scheduleFeedAlert() {
-  clearTimeout(feedTimer);
-  // With phone push registered the server sends it, so only alert here when it is not.
-  if (!feedOn() || localStorage.getItem('notify') !== '1' || localStorage.getItem('fcmToken') || window.Notification?.permission !== 'granted') return;
-  const st = feedStatus(events, settings, Date.now());
-  if (st.running || st.dueAt == null) return;
-  const fire = async () => {
-    const s2 = feedStatus(events, settings, Date.now());
-    if (s2.dueAt !== st.dueAt || feedNotifiedFor === st.lastStart || inQuietHours(settings, Date.now())) return;
-    feedNotifiedFor = st.lastStart;
-    const reg = await navigator.serviceWorker?.getRegistration();
-    const title = t('feedAlertTitle', { n: settings.babyName || t('appName') });
-    const body = t('feedAlertBody', { t: dur(Date.now() - st.lastStart), at: clock(st.lastStart) });
-    if (reg) reg.showNotification(title, { body, icon: 'icons/icon-192.png', tag: 'feed', renotify: true });
-    else new Notification(title, { body });
-  };
-  const wait = st.dueAt - Date.now();
-  if (wait <= 0) { if (Date.now() - st.dueAt < 2 * HOUR) fire(); } else feedTimer = setTimeout(fire, wait);
-}
-
 // ---------- home ----------
 // Two boxes that are always on screen: how long she slept and how long she's been awake.
 // The one that is happening now is highlighted; the other shows the last finished one.
@@ -215,7 +177,6 @@ function renderHome() {
   $('#baby-age').textContent = ageLabel(ageDays());
   document.querySelector('.tiles').classList.toggle('no-nursing', !showNursing());
   renderNap();
-  renderFeed();
 }
 
 // ---------- history ----------
@@ -257,10 +218,9 @@ function renderHistory() {
 }
 
 function render() {
-  scheduleNapAlert(); scheduleFeedAlert(); renderHome();
+  scheduleNapAlert(); renderHome();
   if (!$('#view-history').classList.contains('hidden')) renderHistory();
   if (!$('#view-summary').classList.contains('hidden')) renderSummary();
-  renderFeedAvg();
 }
 
 // ---------- summary ----------
@@ -301,6 +261,50 @@ function summaryRows(c, p) {
   if (!showNursing()) delete rows.nursing;
   return rows;
 }
+
+// Plain-language reading of the week. Only what the numbers show: no diagnoses, and nothing when there is too little data.
+const SLEEP_REF = [[120, 14, 17], [365, 12, 15], [Infinity, 11, 14]]; // total sleep per 24h by age in days (Sleep Foundation, general reference)
+function insights(cur, prev, series) {
+  if (!cur || cur.days < 3) return [];
+  const out = [];
+  const chg = (a, b) => (a == null || b == null || b === 0 ? null : (a - b) / b);
+  const pct = (c) => Math.round(Math.abs(c) * 100);
+  const comp = prev && prev.days >= 5;
+  // sleep
+  const sl = cur.sleep.perDayMs;
+  if (sl > 0) {
+    out.push(['💤', t('inSleep', { h: hm(sl) })]);
+    const ad = ageDays();
+    if (ad != null) { const [, lo, hi] = SLEEP_REF.find(([u]) => ad <= u); const h = sl / HOUR; out.push(['', t(h < lo ? 'inSleepBelow' : h > hi ? 'inSleepAbove' : 'inSleepIn', { lo, hi })]); }
+    const c = comp ? chg(sl, prev.sleep.perDayMs) : null;
+    if (c != null && Math.abs(c) >= 0.1) out.push(['', t(c > 0 ? 'inSleepUp' : 'inSleepDown', { p: pct(c) })]);
+    if (cur.sleep.longestMs) out.push(['', t('inLongest', { t: hm(cur.sleep.longestMs) })]);
+    if (series) { const best = [...series].sort((a, b) => b.sleep - a.sleep)[0]; if (best && best.sleep > 0) out.push(['', t('inBestDay', { d: new Date(best.from).toLocaleDateString(getLang(), { weekday: 'long' }), h: hm(best.sleep) })]); }
+  }
+  if (cur.wake.count >= 3) {
+    const c = comp ? chg(cur.wake.avgMs, prev.wake.avgMs) : null;
+    out.push(['☀️', t('inWake', { t: hm(cur.wake.avgMs) }) + (c != null && Math.abs(c) >= 0.15 ? ' ' + t(c > 0 ? 'inWakeUp' : 'inWakeDown', { p: pct(c) }) : '')]);
+  }
+  // bottle
+  if (cur.bottle.count >= 3) {
+    const c = comp ? chg(cur.bottle.perDayMl, prev.bottle.perDayMl) : null;
+    out.push(['🍼', t('inBottle', { ml: num(cur.bottle.perDayMl, 0), n: num(cur.bottle.perDayCount), avg: num(cur.bottle.avgMl, 0) }) + (c != null && Math.abs(c) >= 0.1 ? ' ' + t(c > 0 ? 'inBottleUp' : 'inBottleDown', { p: pct(c) }) : '')]);
+    if (cur.bottle.avgGapMs) out.push(['', t('inGap', { t: hm(cur.bottle.avgGapMs) })]);
+  }
+  // diapers
+  if (cur.diaper.count >= 3) {
+    out.push(['◌', t('inDiaper', { n: num(cur.diaper.perDay), pee: num(cur.diaper.peePerDay), poo: num(cur.diaper.pooPerDay) })]);
+    const c = comp ? chg(cur.diaper.peePerDay, prev.diaper.peePerDay) : null;
+    if (c != null && c <= -0.3 && prev.diaper.peePerDay >= 4) out.push(['', t('inPeeLess')]);
+    if (cur.diaper.pooPerDay === 0 && cur.days >= 5) out.push(['', t('inNoPoo')]);
+  }
+  if (comp && out.length) {
+    const keys = [chg(sl, prev.sleep.perDayMs), chg(cur.bottle.perDayMl, prev.bottle.perDayMl), chg(cur.diaper.perDay, prev.diaper.perDay)].filter((x) => x != null);
+    if (keys.length >= 2 && keys.every((x) => Math.abs(x) < 0.07)) out.unshift(['✨', t('inStable')]);
+  }
+  if (cur.days < 7) out.push(['', t('inFewDays', { n: cur.days })]);
+  return out;
+}
 function bars(series, key, fmt) {
   const max = Math.max(1, ...series.map((s) => s[key]));
   return `<div class="bars">${series.map((s) => `<div class="bar"><i style="height:${Math.round((s[key] / max) * 62)}%"></i><b>${fmt(s[key])}</b><small>${new Date(s.from).toLocaleDateString(getLang(), { weekday: 'narrow' })}</small></div>`).join('')}</div>`;
@@ -315,7 +319,9 @@ function renderSummary() {
   const note = period === 'week'
     ? `<p class="muted small center">${cur.days < 7 ? t('daysSoFar', { n: cur.days }) + ' · ' : ''}${prev ? t('vsPrev') : t('noPrev')}</p>`
     : `<p class="muted small center">${t('todaySoFar')}</p>`;
-  body.innerHTML = note
+  const ins = period === 'week' ? insights(cur, prev, series) : [];
+  const insCard = ins.length ? `<section class="card ins"><h3>✨ ${t('insTitle')}</h3>${ins.map(([i, x]) => `<p>${i ? `<span>${i}</span>` : ''}${esc(x)}</p>`).join('')}</section>` : '';
+  body.innerHTML = note + insCard
     + card('☾', t('sleep'), rows.sleep, series ? `<p class="chart-t">${t('sleepHoursByDay')}</p>${bars(series, 'sleep', (v) => num(v / HOUR) + 'h')}` : '')
     + card('🍼', t('bottle'), rows.bottle, series ? `<p class="chart-t">${t('mlByDay')}</p>${bars(series, 'ml', (v) => v || '')}` : '')
     + (rows.nursing ? card('♡', t('nursing'), rows.nursing) : '')
@@ -330,6 +336,7 @@ function summaryText() {
   const head = `${name}${ageDays() != null ? ' (' + ageLabel(ageDays()) + ')' : ''} · ${period === 'week' ? t('periodWeek') : t('periodDay')}`;
   const strip = (h) => h.replace(/<[^>]+>/g, '');
   const lines = [head, ''];
+  if (period === 'week') { const ins = insights(cur, prev, summary(events, 'week', Date.now()).series); if (ins.length) { lines.push(t('insTitle').toUpperCase()); ins.forEach(([, x]) => lines.push('- ' + x)); lines.push(''); } }
   for (const [key, list] of Object.entries(rows)) {
     lines.push(t(key === 'sleep' ? 'sleep' : key === 'bottle' ? 'bottle' : key === 'nursing' ? 'nursing' : 'diaper').toUpperCase());
     for (const [l, v, d] of list) lines.push(`- ${l}: ${v}${strip(d) ? ' (' + strip(d) + ')' : ''}`);
@@ -534,58 +541,24 @@ document.querySelectorAll('nav button').forEach((b) => b.onclick = () => {
   if (b.dataset.view === 'history') renderHistory();
   if (b.dataset.view === 'summary') renderSummary();
 });
-$('#set-lang').onchange = (e) => { setLang(e.target.value); render(); renderSettings(); if (localStorage.getItem('fcmToken')) turnOnPush(); };
+$('#set-lang').onchange = (e) => { setLang(e.target.value); render(); renderSettings(); };
 document.querySelectorAll('[data-lang]').forEach((b) => b.onclick = () => { setLang(b.dataset.lang); $('#set-lang').value = getLang(); });
 // Tapping the name in the header goes to Settings with the name field ready.
 $('#baby-name').onclick = () => { document.querySelector('nav [data-view=settings]').click(); $('#set-name').focus(); };
 $('#set-name').onchange = (e) => store.saveSettings({ babyName: e.target.value.trim() });
 $('#set-nursing').onchange = (e) => store.saveSettings({ showNursing: e.target.checked });
 $('#set-birth').onchange = (e) => store.saveSettings({ birthDate: e.target.value });
-// Alerts on this phone: ask permission, then register for push so it also works with the app closed.
-const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
-const isInstalled = () => navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
-let pushNote = '';
-async function turnOnPush() {
-  pushNote = t('pushPending'); renderSettings();
-  try { await store.enablePush(getLang()); pushNote = t('pushOn'); }
-  catch (e) { pushNote = e.message === 'unsupported' || e.message === 'local' ? t('pushUnsupported') : t('pushFailed', { e: e.code || e.message }); }
-  renderSettings();
-}
 $('#set-notify').onchange = async (e) => {
   if (e.target.checked) {
-    if (isIOS && !isInstalled()) { e.target.checked = false; pushNote = t('pushIosInstall'); renderSettings(); return; }
     const p = 'Notification' in window ? await Notification.requestPermission() : 'denied';
     if (p !== 'granted') { e.target.checked = false; toast(t('notifyDenied')); return; }
     localStorage.setItem('notify', '1');
-    scheduleNapAlert(); scheduleFeedAlert();
-    await turnOnPush();
-  } else {
-    localStorage.removeItem('notify'); pushNote = '';
-    await store.disablePush?.();
-    scheduleNapAlert(); scheduleFeedAlert(); renderSettings();
-  }
+  } else localStorage.removeItem('notify');
+  scheduleNapAlert(); renderSettings();
 };
-$('#set-feed').onchange = (e) => store.saveSettings({ feedAlert: e.target.checked });
-$('#set-feedhours').onchange = (e) => store.saveSettings({ feedHours: e.target.value === '' ? null : Math.min(8, Math.max(1, Number(e.target.value))) });
-$('#btn-feedavg').onclick = () => store.saveSettings({ feedHours: Number($('#btn-feedavg').dataset.h) });
-const saveQuiet = () => store.saveSettings({
-  quietOn: $('#set-quiet').checked, quietFrom: $('#set-qfrom').value || '22:00', quietTo: $('#set-qto').value || '06:00',
-  tz: Intl.DateTimeFormat().resolvedOptions().timeZone, // the server checker uses the family's clock
-});
-['#set-quiet', '#set-qfrom', '#set-qto'].forEach((s) => ($(s).onchange = saveQuiet));
 $('#btn-logout').onclick = () => store.logout();
 $('#btn-login').onclick = () => store.login().catch((e) => { $('#login-error').textContent = e.message; });
 
-// After a week or two of data, offer their real average between bottles. Separate so new entries can refresh it without touching the inputs.
-function renderFeedAvg() {
-  const today = dayStart(Date.now());
-  const real = periodStats(events, addDays(today, -13), addDays(today, 1), Date.now())?.bottle;
-  const btn = $('#btn-feedavg');
-  if (real && real.count >= 10 && real.avgGapMs) {
-    const h = Math.round((real.avgGapMs / HOUR) * 4) / 4; // nearest quarter hour
-    btn.textContent = t('feedAvg', { t: dur(real.avgGapMs), h }); btn.dataset.h = h; btn.classList.remove('hidden');
-  } else btn.classList.add('hidden');
-}
 function renderSettings() {
   $('#set-lang').value = getLang();
   $('#set-name').value = settings.babyName || '';
@@ -593,17 +566,7 @@ function renderSettings() {
   $('#set-birth').value = settings.birthDate || '';
   $('#set-nursing').checked = showNursing();
   $('#set-notify').checked = localStorage.getItem('notify') === '1';
-  $('#notify-note').textContent = pushNote || (localStorage.getItem('fcmToken') ? t('pushOn') : (isIOS && !isInstalled() ? t('pushIosInstall') : (settings.birthDate ? t('notifyNote') : t('needBirth'))));
-  $('#set-feed').checked = feedOn();
-  const sugH = suggestedMs(settings.birthDate, Date.now()) / HOUR;
-  $('#set-feedhours').value = settings.feedHours || '';
-  $('#set-feedhours').placeholder = String(sugH);
-  $('#feed-help').textContent = settings.birthDate ? t('feedSuggested', { h: sugH }) : t('feedNoBirth', { h: sugH });
-  renderFeedAvg();
-  $('#set-quiet').checked = !!settings.quietOn;
-  $('#set-qfrom').value = settings.quietFrom || '22:00';
-  $('#set-qto').value = settings.quietTo || '06:00';
-  $('#quiet-times').classList.toggle('hidden', !settings.quietOn);
+  $('#notify-note').textContent = settings.birthDate ? t('notifyNote') : t('needBirth');
   $('#who').textContent = store?.user && !isLocal ? t('signedInAs', { e: store.user.email }) : '';
   $('#mode-note').textContent = isLocal ? t('localMode') : '';
   $('#btn-logout').classList.toggle('hidden', isLocal);
@@ -619,8 +582,6 @@ async function boot() {
     if (!user) { $('#app').classList.add('hidden'); $('#login').classList.remove('hidden'); return; }
     $('#login').classList.add('hidden'); $('#app').classList.remove('hidden');
     renderSettings();
-    // Already allowed on this phone: re-register quietly (tokens can change) and keep the language up to date.
-    if (localStorage.getItem('notify') === '1' && window.Notification?.permission === 'granted' && !isLocal) store.enablePush(getLang()).then(renderSettings).catch(() => {});
     store.subscribeSettings((s) => { settings = s; render(); renderSettings(); });
     unsub = store.subscribe((evs) => { events = evs; render(); }, (err) => {
       console.error(err);

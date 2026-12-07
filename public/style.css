@@ -170,10 +170,5 @@ body.pulling::before { content: '↻'; position: fixed; top: -44px; left: 50%; t
 
 #baby-name { cursor: pointer; }
 
-.pills { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 12px; }
-.pills .nap { margin-top: 0; }
-.tile.late { border-color: #ff7a7a; animation: pulse 2s ease-in-out infinite; }
-.sec { margin: 24px 4px 4px; font-size: 16px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .05em; }
-.two-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.two-cols.hidden { display: none; }
-#btn-feedavg { margin: 4px 4px 8px; width: calc(100% - 8px); text-align: left; font-size: 14px; }
+.card.ins p { margin: 6px 0; line-height: 1.4; }
+.card.ins p span { margin-right: 6px; }
