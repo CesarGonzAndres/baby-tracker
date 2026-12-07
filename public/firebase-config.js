@@ -5,4 +5,6 @@ export const firebaseConfig = {
   authDomain: 'baby-tracker-fcf81.firebaseapp.com',
   projectId: 'baby-tracker-fcf81',
   appId: '1:845494667791:web:dc82257604b71eb2e4717a',
+  // Public Web Push key (Firebase console > Cloud Messaging > Web push certificates). Not a secret.
+  vapidKey: 'BAA14xmpRVtVFKPSuVgxE5owbpG4pXp9ptxDfjCzftmbjQi87y0xeeYsKU2AKGfGLpZeRfSAv7B_q3MshrBrnCI',
 };

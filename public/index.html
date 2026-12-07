@@ -36,7 +36,7 @@
         <div class="hero-time" id="hero-time">–</div>
         <div class="hero-sub" id="hero-sub"></div>
         <div class="strip hidden" id="strip"></div>
-        <div class="nap hidden" id="nap"></div>
+        <div class="pills"><div class="nap hidden" id="feed"></div><div class="nap hidden" id="nap"></div></div>
       </section>
 
       <div class="tiles">
@@ -103,8 +103,21 @@
         <input id="set-birth" type="date">
       </label>
       <label class="check"><input id="set-nursing" type="checkbox"> <span data-i18n="showNursing"></span></label>
-      <label class="check"><input id="set-notify" type="checkbox"> <span data-i18n="notifyNap"></span></label>
+      <h3 class="sec" data-i18n="alertsTitle"></h3>
+      <label class="check"><input id="set-notify" type="checkbox"> <span data-i18n="notifyDevice"></span></label>
       <p class="muted small" id="notify-note"></p>
+      <label class="check"><input id="set-feed" type="checkbox"> <span data-i18n="feedAlertOn"></span></label>
+      <label class="field"><span data-i18n="feedEvery"></span>
+        <input id="set-feedhours" type="number" inputmode="decimal" min="1" max="8" step="0.25">
+      </label>
+      <p class="muted small" id="feed-help"></p>
+      <button id="btn-feedavg" class="ghost hidden"></button>
+      <label class="check"><input id="set-quiet" type="checkbox"> <span data-i18n="quietOn"></span></label>
+      <div class="two-cols hidden" id="quiet-times">
+        <label class="field"><span data-i18n="quietFrom"></span><input id="set-qfrom" type="time"></label>
+        <label class="field"><span data-i18n="quietTo"></span><input id="set-qto" type="time"></label>
+      </div>
+      <p class="muted small" data-i18n="quietNote"></p>
       <label class="field"><span data-i18n="language"></span>
         <select id="set-lang">
           <option value="es">Español</option>

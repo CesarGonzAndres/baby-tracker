@@ -31,6 +31,7 @@ function localStore() {
     subscribeSettings(cb) { setListeners.add(cb); cb(readSet()); },
     async saveSettings(s) { const v = { ...readSet(), ...s }; localStorage.setItem(SKEY, JSON.stringify(v)); setListeners.forEach(cb => cb(v)); },
     onSync() {},
+    async enablePush() { throw new Error('local'); },
   };
 }
 
@@ -77,6 +78,23 @@ async function firebaseStore() {
     subscribeSettings(cb) { F.onSnapshot(settingsDoc, (s) => cb(s.data() || {}), () => {}); },
     saveSettings: (s) => F.setDoc(settingsDoc, s, { merge: true }),
     onSync(cb) { store._syncCb = cb; },
+    // Push with the app closed: register this phone with Firebase Cloud Messaging and save its token.
+    // The server checker (scripts/check-feed.mjs) reads the tokens and sends.
+    async enablePush(lang) {
+      const M = await import(FB + 'firebase-messaging.js');
+      if (!(await M.isSupported())) throw new Error('unsupported');
+      const reg = await navigator.serviceWorker.ready;
+      const token = await M.getToken(M.getMessaging(app), { vapidKey: firebaseConfig.vapidKey || undefined, serviceWorkerRegistration: reg });
+      if (!token) throw new Error('no-token');
+      await F.setDoc(F.doc(db, 'tokens', token), { email: store.user?.email || '', lang, ua: navigator.userAgent.slice(0, 120), updatedAt: Date.now() }, { merge: true });
+      localStorage.setItem('fcmToken', token);
+      return token;
+    },
+    async disablePush() {
+      const token = localStorage.getItem('fcmToken'); localStorage.removeItem('fcmToken');
+      if (token) { try { await F.deleteDoc(F.doc(db, 'tokens', token)); } catch {} }
+      try { const M = await import(FB + 'firebase-messaging.js'); await M.deleteToken(M.getMessaging(app)); } catch {}
+    },
   };
   return store;
 }

@@ -1,6 +1,7 @@
 import { t, setLang, getLang, applyStatic } from './i18n.js';
 import { createStore, isLocal } from './store.js';
-import { summary } from './stats.js';
+import { summary, periodStats, dayStart, addDays } from './stats.js';
+import { feedStatus, feedPhase, suggestedMs, inQuietHours } from './feed.js';
 
 const $ = (s) => document.querySelector(s);
 const MIN = 60000, HOUR = 60 * MIN, DAY = 24 * HOUR;
@@ -105,6 +106,43 @@ function scheduleNapAlert() {
   if (wait <= 0) { if (Date.now() <= n.to) fire(); } else napTimer = setTimeout(fire, wait);
 }
 
+// ---------- feeding reminder ----------
+// Time between feeds comes from her age (or the hours set in Settings). The server checker sends the push
+// when the app is closed (scripts/check-feed.mjs); this part only shows it on screen and alerts if the app is open.
+const feedOn = () => settings.feedAlert !== false;
+function renderFeed() {
+  const el = $('#feed'), tile = document.querySelector('[data-type=bottle]');
+  tile.classList.remove('due', 'late');
+  const st = feedStatus(events, settings, Date.now());
+  const phase = feedOn() ? feedPhase(st, Date.now()) : 'none';
+  if (phase === 'none') { el.className = 'nap hidden'; return; }
+  const now = Date.now();
+  if (phase === 'soon') { el.className = 'nap'; el.textContent = t('feedSoon', { a: clock(st.dueAt), in: dur(st.dueAt - now) }); return; }
+  el.className = 'nap ' + (phase === 'late' ? 'late' : 'due');
+  el.textContent = t(showNursing() ? 'feedDueAny' : 'feedDueBottle', { t: dur(now - st.lastStart) });
+  tile.classList.add(phase);
+}
+let feedTimer = null, feedNotifiedFor = null;
+function scheduleFeedAlert() {
+  clearTimeout(feedTimer);
+  // With phone push registered the server sends it, so only alert here when it is not.
+  if (!feedOn() || localStorage.getItem('notify') !== '1' || localStorage.getItem('fcmToken') || window.Notification?.permission !== 'granted') return;
+  const st = feedStatus(events, settings, Date.now());
+  if (st.running || st.dueAt == null) return;
+  const fire = async () => {
+    const s2 = feedStatus(events, settings, Date.now());
+    if (s2.dueAt !== st.dueAt || feedNotifiedFor === st.lastStart || inQuietHours(settings, Date.now())) return;
+    feedNotifiedFor = st.lastStart;
+    const reg = await navigator.serviceWorker?.getRegistration();
+    const title = t('feedAlertTitle', { n: settings.babyName || t('appName') });
+    const body = t('feedAlertBody', { t: dur(Date.now() - st.lastStart), at: clock(st.lastStart) });
+    if (reg) reg.showNotification(title, { body, icon: 'icons/icon-192.png', tag: 'feed', renotify: true });
+    else new Notification(title, { body });
+  };
+  const wait = st.dueAt - Date.now();
+  if (wait <= 0) { if (Date.now() - st.dueAt < 2 * HOUR) fire(); } else feedTimer = setTimeout(fire, wait);
+}
+
 // ---------- home ----------
 // Two boxes that are always on screen: how long she slept and how long she's been awake.
 // The one that is happening now is highlighted; the other shows the last finished one.
@@ -177,6 +215,7 @@ function renderHome() {
   $('#baby-age').textContent = ageLabel(ageDays());
   document.querySelector('.tiles').classList.toggle('no-nursing', !showNursing());
   renderNap();
+  renderFeed();
 }
 
 // ---------- history ----------
@@ -218,9 +257,10 @@ function renderHistory() {
 }
 
 function render() {
-  scheduleNapAlert(); renderHome();
+  scheduleNapAlert(); scheduleFeedAlert(); renderHome();
   if (!$('#view-history').classList.contains('hidden')) renderHistory();
   if (!$('#view-summary').classList.contains('hidden')) renderSummary();
+  renderFeedAvg();
 }
 
 // ---------- summary ----------
@@ -494,24 +534,58 @@ document.querySelectorAll('nav button').forEach((b) => b.onclick = () => {
   if (b.dataset.view === 'history') renderHistory();
   if (b.dataset.view === 'summary') renderSummary();
 });
-$('#set-lang').onchange = (e) => { setLang(e.target.value); render(); renderSettings(); };
+$('#set-lang').onchange = (e) => { setLang(e.target.value); render(); renderSettings(); if (localStorage.getItem('fcmToken')) turnOnPush(); };
 document.querySelectorAll('[data-lang]').forEach((b) => b.onclick = () => { setLang(b.dataset.lang); $('#set-lang').value = getLang(); });
 // Tapping the name in the header goes to Settings with the name field ready.
 $('#baby-name').onclick = () => { document.querySelector('nav [data-view=settings]').click(); $('#set-name').focus(); };
 $('#set-name').onchange = (e) => store.saveSettings({ babyName: e.target.value.trim() });
 $('#set-nursing').onchange = (e) => store.saveSettings({ showNursing: e.target.checked });
 $('#set-birth').onchange = (e) => store.saveSettings({ birthDate: e.target.value });
+// Alerts on this phone: ask permission, then register for push so it also works with the app closed.
+const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
+const isInstalled = () => navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+let pushNote = '';
+async function turnOnPush() {
+  pushNote = t('pushPending'); renderSettings();
+  try { await store.enablePush(getLang()); pushNote = t('pushOn'); }
+  catch (e) { pushNote = e.message === 'unsupported' || e.message === 'local' ? t('pushUnsupported') : t('pushFailed', { e: e.code || e.message }); }
+  renderSettings();
+}
 $('#set-notify').onchange = async (e) => {
   if (e.target.checked) {
+    if (isIOS && !isInstalled()) { e.target.checked = false; pushNote = t('pushIosInstall'); renderSettings(); return; }
     const p = 'Notification' in window ? await Notification.requestPermission() : 'denied';
     if (p !== 'granted') { e.target.checked = false; toast(t('notifyDenied')); return; }
     localStorage.setItem('notify', '1');
-  } else localStorage.removeItem('notify');
-  scheduleNapAlert(); renderSettings();
+    scheduleNapAlert(); scheduleFeedAlert();
+    await turnOnPush();
+  } else {
+    localStorage.removeItem('notify'); pushNote = '';
+    await store.disablePush?.();
+    scheduleNapAlert(); scheduleFeedAlert(); renderSettings();
+  }
 };
+$('#set-feed').onchange = (e) => store.saveSettings({ feedAlert: e.target.checked });
+$('#set-feedhours').onchange = (e) => store.saveSettings({ feedHours: e.target.value === '' ? null : Math.min(8, Math.max(1, Number(e.target.value))) });
+$('#btn-feedavg').onclick = () => store.saveSettings({ feedHours: Number($('#btn-feedavg').dataset.h) });
+const saveQuiet = () => store.saveSettings({
+  quietOn: $('#set-quiet').checked, quietFrom: $('#set-qfrom').value || '22:00', quietTo: $('#set-qto').value || '06:00',
+  tz: Intl.DateTimeFormat().resolvedOptions().timeZone, // the server checker uses the family's clock
+});
+['#set-quiet', '#set-qfrom', '#set-qto'].forEach((s) => ($(s).onchange = saveQuiet));
 $('#btn-logout').onclick = () => store.logout();
 $('#btn-login').onclick = () => store.login().catch((e) => { $('#login-error').textContent = e.message; });
 
+// After a week or two of data, offer their real average between bottles. Separate so new entries can refresh it without touching the inputs.
+function renderFeedAvg() {
+  const today = dayStart(Date.now());
+  const real = periodStats(events, addDays(today, -13), addDays(today, 1), Date.now())?.bottle;
+  const btn = $('#btn-feedavg');
+  if (real && real.count >= 10 && real.avgGapMs) {
+    const h = Math.round((real.avgGapMs / HOUR) * 4) / 4; // nearest quarter hour
+    btn.textContent = t('feedAvg', { t: dur(real.avgGapMs), h }); btn.dataset.h = h; btn.classList.remove('hidden');
+  } else btn.classList.add('hidden');
+}
 function renderSettings() {
   $('#set-lang').value = getLang();
   $('#set-name').value = settings.babyName || '';
@@ -519,7 +593,17 @@ function renderSettings() {
   $('#set-birth').value = settings.birthDate || '';
   $('#set-nursing').checked = showNursing();
   $('#set-notify').checked = localStorage.getItem('notify') === '1';
-  $('#notify-note').textContent = settings.birthDate ? t('notifyNote') : t('needBirth');
+  $('#notify-note').textContent = pushNote || (localStorage.getItem('fcmToken') ? t('pushOn') : (isIOS && !isInstalled() ? t('pushIosInstall') : (settings.birthDate ? t('notifyNote') : t('needBirth'))));
+  $('#set-feed').checked = feedOn();
+  const sugH = suggestedMs(settings.birthDate, Date.now()) / HOUR;
+  $('#set-feedhours').value = settings.feedHours || '';
+  $('#set-feedhours').placeholder = String(sugH);
+  $('#feed-help').textContent = settings.birthDate ? t('feedSuggested', { h: sugH }) : t('feedNoBirth', { h: sugH });
+  renderFeedAvg();
+  $('#set-quiet').checked = !!settings.quietOn;
+  $('#set-qfrom').value = settings.quietFrom || '22:00';
+  $('#set-qto').value = settings.quietTo || '06:00';
+  $('#quiet-times').classList.toggle('hidden', !settings.quietOn);
   $('#who').textContent = store?.user && !isLocal ? t('signedInAs', { e: store.user.email }) : '';
   $('#mode-note').textContent = isLocal ? t('localMode') : '';
   $('#btn-logout').classList.toggle('hidden', isLocal);
@@ -535,6 +619,8 @@ async function boot() {
     if (!user) { $('#app').classList.add('hidden'); $('#login').classList.remove('hidden'); return; }
     $('#login').classList.add('hidden'); $('#app').classList.remove('hidden');
     renderSettings();
+    // Already allowed on this phone: re-register quietly (tokens can change) and keep the language up to date.
+    if (localStorage.getItem('notify') === '1' && window.Notification?.permission === 'granted' && !isLocal) store.enablePush(getLang()).then(renderSettings).catch(() => {});
     store.subscribeSettings((s) => { settings = s; render(); renderSettings(); });
     unsub = store.subscribe((evs) => { events = evs; render(); }, (err) => {
       console.error(err);

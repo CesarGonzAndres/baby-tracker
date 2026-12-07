@@ -14,3 +14,12 @@ self.addEventListener('notificationclick', (e) => {
   e.notification.close();
   e.waitUntil(self.clients.matchAll({ type: 'window' }).then((cs) => (cs[0] ? cs[0].focus() : self.clients.openWindow('./'))));
 });
+
+// Push from the server checker (data-only Firebase Cloud Messaging message). Always show something: browsers require it.
+self.addEventListener('push', (e) => {
+  let d = {};
+  try { const p = e.data.json(); d = p.data || p.notification || p; } catch { /* no payload */ }
+  e.waitUntil(self.registration.showNotification(d.title || 'Baby tracker', {
+    body: d.body || '', icon: 'icons/icon-192.png', badge: 'icons/icon-192.png', tag: d.tag || 'baby', renotify: true,
+  }));
+});
