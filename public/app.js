@@ -165,11 +165,15 @@ function renderHome() {
   $('#bottle-time').textContent = b ? clock(b.start) : '';
   $('#bottle-sub').textContent = b ? `${ago(b.start)} · ${b.ml} ml` : t('never');
 
+  const pm = ofType('pump')[0];
+  $('#pump-time').textContent = pm ? clock(pm.start) : '';
+  $('#pump-sub').textContent = pm ? `${ago(pm.start)} · ${pm.ml} ml` : t('never');
+
   const d = ofType('diaper')[0];
   $('#diaper-time').textContent = d ? clock(d.start) : '';
   $('#diaper-sub').textContent = d ? `${ago(d.start)} · ${t(d.kind)}` : t('never');
 
-  for (const type of ['sleep', 'nursing', 'bottle', 'diaper']) {
+  for (const type of ['sleep', 'nursing', 'pump', 'bottle', 'diaper']) {
     const c = todayCount(type);
     $(`#${type}-count`).textContent = c || '';
   }
@@ -180,13 +184,15 @@ function renderHome() {
 }
 
 // ---------- history ----------
-const ICON = { sleep: '☾', wake: '☀', nursing: '♡', bottle: '🍼', diaper: '◌' };
+const ICON = { sleep: '☾', wake: '☀', nursing: '♡', pump: '💧', bottle: '🍼', diaper: '◌' };
 let filter = 'all';
 const showNursing = () => settings.showNursing !== false; // on unless turned off in Settings
-const types = () => ['sleep', 'nursing', 'bottle', 'diaper'].filter((k) => k !== 'nursing' || showNursing());
+const types = () => ['sleep', 'nursing', 'pump', 'bottle', 'diaper'].filter((k) => (k !== 'nursing' && k !== 'pump') || showNursing());
+const sideLabel = (s) => (s === 'both' ? t('bothSides') : sideName(s));
 function detail(e) {
   if (e.type === 'sleep' || e.type === 'wake') return e.end ? dur(e.end - e.start) : `${t('running')} · ${dur(Date.now() - e.start)}`;
   if (e.type === 'nursing') return `${sideName(e.side)} · ${e.end ? dur(e.end - e.start) : t('running')}`;
+  if (e.type === 'pump') return `${e.ml} ml · ${sideLabel(e.side)}`;
   if (e.type === 'bottle') return `${e.ml} ml`;
   return t(e.kind);
 }
@@ -198,8 +204,8 @@ function dayLabel(ts) {
 }
 function renderHistory() {
   const list = $('#history-list');
-  if (filter === 'nursing' && !showNursing()) filter = 'all';
-  $('#filters').innerHTML = ['all', 'sleep', 'wake', 'nursing', 'bottle', 'diaper'].filter((f) => f !== 'nursing' || showNursing())
+  if ((filter === 'nursing' || filter === 'pump') && !showNursing()) filter = 'all';
+  $('#filters').innerHTML = ['all', 'sleep', 'wake', 'nursing', 'pump', 'bottle', 'diaper'].filter((f) => (f !== 'nursing' && f !== 'pump') || showNursing())
     .map((f) => `<button data-f="${f}" class="${f === filter ? 'on' : ''}">${f === 'all' ? t('all') : ICON[f] + ' ' + t(f)}</button>`).join('');
   const all = [...events, ...wakeWindows()].sort((a, b) => b.start - a.start);
   const shown = filter === 'all' ? all : all.filter((e) => e.type === filter);
@@ -208,7 +214,7 @@ function renderHistory() {
   for (const e of shown.slice(0, 300)) {
     const day = dayLabel(e.start);
     if (day !== lastDay) { html += `<h3>${esc(day)}</h3>`; lastDay = day; }
-    const time = clock(e.start) + (e.end && e.type !== 'bottle' && e.type !== 'diaper' ? `–${clock(e.end)}` : '');
+    const time = clock(e.start) + (e.end && e.type !== 'bottle' && e.type !== 'pump' && e.type !== 'diaper' ? `–${clock(e.end)}` : '');
     html += `<button class="row ${e.type === 'wake' ? 'wake' : ''}" data-id="${esc(e.id)}">
       <span class="row-icon">${ICON[e.type]}</span>
       <span class="row-main"><b>${esc(t(e.type))}</b><small>${esc(detail(e))}${e.by ? ' · ' + esc(t('by', { n: e.by })) : ''}</small></span>
@@ -252,12 +258,17 @@ function summaryRows(c, p) {
     nursing: [
       [t('nursingPerDay'), `${num(c.nursing.perDayCount)} · ${hm(c.nursing.perDayMs)}`, delta(c.nursing.perDayCount, pv((x) => x.nursing.perDayCount))],
     ],
+    pump: [
+      [t('pumpMlPerDay'), `${num(c.pump.perDayMl, 0)} ml`, delta(c.pump.perDayMl, pv((x) => x.pump.perDayMl))],
+      [t('pumpPerDay'), `${num(c.pump.perDayCount)} · ${c.pump.avgMl ? num(c.pump.avgMl, 0) + ' ml' : '–'}`, delta(c.pump.perDayCount, pv((x) => x.pump.perDayCount))],
+    ],
     diaper: [
       [t('diapersPerDay'), num(c.diaper.perDay), delta(c.diaper.perDay, pv((x) => x.diaper.perDay))],
       [t('peePerDay'), num(c.diaper.peePerDay), delta(c.diaper.peePerDay, pv((x) => x.diaper.peePerDay))],
       [t('pooPerDay'), num(c.diaper.pooPerDay), delta(c.diaper.pooPerDay, pv((x) => x.diaper.pooPerDay))],
     ],
   };
+  if (!showNursing() || !c.pump.count) delete rows.pump;
   if (!showNursing()) delete rows.nursing;
   return rows;
 }
@@ -291,6 +302,7 @@ function insights(cur, prev, series) {
     out.push(['🍼', t('inBottle', { ml: num(cur.bottle.perDayMl, 0), n: num(cur.bottle.perDayCount), avg: num(cur.bottle.avgMl, 0) }) + (c != null && Math.abs(c) >= 0.1 ? ' ' + t(c > 0 ? 'inBottleUp' : 'inBottleDown', { p: pct(c) }) : '')]);
     if (cur.bottle.avgGapMs) out.push(['', t('inGap', { t: hm(cur.bottle.avgGapMs) })]);
   }
+  if (showNursing() && cur.pump.count >= 2) out.push(['💧', t('inPump', { ml: num(cur.pump.perDayMl, 0), n: num(cur.pump.perDayCount), avg: num(cur.pump.avgMl, 0) })]);
   // diapers
   if (cur.diaper.count >= 3) {
     out.push(['◌', t('inDiaper', { n: num(cur.diaper.perDay), pee: num(cur.diaper.peePerDay), poo: num(cur.diaper.pooPerDay) })]);
@@ -325,6 +337,7 @@ function renderSummary() {
     + card('☾', t('sleep'), rows.sleep, series ? `<p class="chart-t">${t('sleepHoursByDay')}</p>${bars(series, 'sleep', (v) => num(v / HOUR) + 'h')}` : '')
     + card('🍼', t('bottle'), rows.bottle, series ? `<p class="chart-t">${t('mlByDay')}</p>${bars(series, 'ml', (v) => v || '')}` : '')
     + (rows.nursing ? card('♡', t('nursing'), rows.nursing) : '')
+    + (rows.pump ? card('💧', t('pump'), rows.pump) : '')
     + card('◌', t('diaper'), rows.diaper)
     + `<p class="muted small center">${t('notMedical')}</p>`;
 }
@@ -338,7 +351,7 @@ function summaryText() {
   const lines = [head, ''];
   if (period === 'week') { const ins = insights(cur, prev, summary(events, 'week', Date.now()).series); if (ins.length) { lines.push(t('insTitle').toUpperCase()); ins.forEach(([, x]) => lines.push('- ' + x)); lines.push(''); } }
   for (const [key, list] of Object.entries(rows)) {
-    lines.push(t(key === 'sleep' ? 'sleep' : key === 'bottle' ? 'bottle' : key === 'nursing' ? 'nursing' : 'diaper').toUpperCase());
+    lines.push(t(key === 'sleep' ? 'sleep' : key === 'bottle' ? 'bottle' : key === 'nursing' ? 'nursing' : key === 'pump' ? 'pump' : 'diaper').toUpperCase());
     for (const [l, v, d] of list) lines.push(`- ${l}: ${v}${strip(d) ? ' (' + strip(d) + ')' : ''}`);
     lines.push('');
   }
@@ -464,6 +477,21 @@ function onBottle() {
   });
 }
 
+function onPump() {
+  const last = ofType('pump')[0];
+  let side = last?.side || 'both';
+  const lastMl = last?.ml, opts = [30, 60, 90, 120, 150];
+  openSheet(`<h3>${t('pumpHow')}</h3>
+    <div class="choice three" id="pside">${['L', 'R', 'both'].map((k) => `<button data-s="${k}" class="${k === side ? 'on suggest' : ''}">${sideLabel(k)}</button>`).join('')}</div>
+    <div class="choice three">${opts.map((v) => `<button data-ml="${v}" class="${v === lastMl ? 'suggest' : ''}">${v} ml</button>`).join('')}</div>
+    <div class="inline"><input id="mlc" type="number" inputmode="numeric" min="1" max="600" placeholder="ml" value="${lastMl && !opts.includes(lastMl) ? lastMl : ''}"><button class="primary" id="mls">${t('save')}</button></div>`, (s) => {
+    s.querySelectorAll('[data-s]').forEach((b) => b.onclick = () => { side = b.dataset.s; s.querySelectorAll('[data-s]').forEach((x) => x.classList.toggle('on', x === b)); });
+    const save = (ml) => { if (!(ml > 0)) return; closeSheet(); act(() => addU({ type: 'pump', ml, side, start: Date.now(), end: Date.now() })); };
+    s.querySelectorAll('[data-ml]').forEach((b) => b.onclick = () => save(+b.dataset.ml));
+    s.querySelector('#mls').onclick = () => save(+s.querySelector('#mlc').value);
+  });
+}
+
 function onDiaper() {
   openSheet(`<h3>${t('whichDiaper')}</h3>
     <div class="choice three">${['pee', 'poo', 'both'].map((k) => `<button data-k="${k}">${t(k)}</button>`).join('')}</div>`, (s) => {
@@ -473,7 +501,7 @@ function onDiaper() {
   });
 }
 
-const TAP = { sleep: onSleep, nursing: onNursing, bottle: onBottle, diaper: onDiaper };
+const TAP = { sleep: onSleep, nursing: onNursing, pump: onPump, bottle: onBottle, diaper: onDiaper };
 document.querySelectorAll('.tile').forEach((el) => el.onclick = () => TAP[el.dataset.type]());
 
 // ---------- edit / add ----------
@@ -487,7 +515,8 @@ function openEditor(e) {
     <label class="field">${t('start')}<input id="es" type="datetime-local" value="${toLocalInput(e.start)}"></label>
     ${hasEnd ? `<label class="field">${t('end')}<input id="ee" type="datetime-local" value="${e.end ? toLocalInput(e.end) : ''}"></label>` : ''}
     ${e.type === 'nursing' ? `<label class="field">${t('side')}<select id="eside"><option value="L">${t('left')}</option><option value="R">${t('right')}</option></select></label>` : ''}
-    ${e.type === 'bottle' ? `<label class="field">${t('amount')}<input id="eml" type="number" inputmode="numeric" min="1" value="${e.ml || ''}"></label>` : ''}
+    ${e.type === 'pump' ? `<label class="field">${t('side')}<select id="eside"><option value="L">${t('left')}</option><option value="R">${t('right')}</option><option value="both">${t('bothSides')}</option></select></label>` : ''}
+    ${e.type === 'bottle' || e.type === 'pump' ? `<label class="field">${t('amount')}<input id="eml" type="number" inputmode="numeric" min="1" value="${e.ml || ''}"></label>` : ''}
     ${e.type === 'diaper' ? `<label class="field">${t('kind')}<select id="ekind">${['pee', 'poo', 'both'].map((k) => `<option value="${k}">${t(k)}</option>`).join('')}</select></label>` : ''}
     <p class="error" id="eerr"></p>
     <div class="sheet-actions">
@@ -505,8 +534,8 @@ function openEditor(e) {
         out.end = fromLocalInput(s.querySelector('#ee').value);
         if (out.end != null && out.end <= start) { s.querySelector('#eerr').textContent = t('endBeforeStart'); return; }
       } else out.end = start;
-      if (e.type === 'nursing') out.side = s.querySelector('#eside').value;
-      if (e.type === 'bottle') { out.ml = +s.querySelector('#eml').value; if (!(out.ml > 0)) return; }
+      if (e.type === 'nursing' || e.type === 'pump') out.side = s.querySelector('#eside').value;
+      if (e.type === 'bottle' || e.type === 'pump') { out.ml = +s.querySelector('#eml').value; if (!(out.ml > 0)) return; }
       if (e.type === 'diaper') out.kind = s.querySelector('#ekind').value;
       closeSheet();
       act(() => (isNew ? addU(out) : updU(e, out)));
@@ -526,6 +555,7 @@ $('#btn-add').onclick = () => {
       const type = b.dataset.t, now = Date.now();
       const draft = { type, start: now - (type === 'sleep' ? HOUR : type === 'nursing' ? 15 * MIN : 0), end: now };
       if (type === 'nursing') draft.side = 'L';
+      if (type === 'pump') { draft.side = 'both'; draft.ml = ofType('pump')[0]?.ml || 90; }
       if (type === 'bottle') draft.ml = ofType('bottle')[0]?.ml || 90;
       if (type === 'diaper') draft.kind = 'pee';
       openEditor(draft);

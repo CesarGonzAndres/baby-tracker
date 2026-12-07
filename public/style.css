@@ -135,8 +135,9 @@ body.pulling::before { content: '↻'; position: fixed; top: -44px; left: 50%; t
 
 .tile:not(.wide) .tile-title { padding-right: 26px; }
 
-.no-nursing [data-type=nursing] { display: none; }
-.no-nursing [data-type=diaper] { grid-column: auto; flex-direction: column; align-items: stretch; justify-content: flex-end; min-height: 108px; }
+.no-nursing [data-type=nursing], .no-nursing [data-type=pump] { display: none; }
+.tile[data-type=diaper] { flex-direction: column; align-items: stretch; justify-content: flex-end; min-height: 108px; }
+.choice.on button, .choice button.on { border-color: var(--gold); }
 
 .card { background: var(--bg2); border-radius: 20px; padding: 16px; margin: 12px 0; }
 .card h3 { margin: 0 0 8px; font-size: 17px; }

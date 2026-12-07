@@ -1,5 +1,5 @@
 // Pure functions that turn the event list into summary numbers. No DOM, no Firebase.
-// Event: { type: 'sleep'|'nursing'|'bottle'|'diaper', start: ms, end: ms|null, ml?, kind?, side? }
+// Event: { type: 'sleep'|'nursing'|'pump'|'bottle'|'diaper', start: ms, end: ms|null, ml?, kind?, side? }
 const MIN = 60000, HOUR = 60 * MIN, DAY = 24 * HOUR;
 
 export const dayStart = (ts) => { const d = new Date(ts); d.setHours(0, 0, 0, 0); return d.getTime(); };
@@ -41,6 +41,9 @@ export function periodStats(events, from, to, now) {
   for (const n of nurs) { if (n.start - lastEnd >= 5 * MIN) sessions++; lastEnd = n.end ?? now; }
   const nursMs = sum(nurs.map((n) => (n.end ?? now) - n.start));
 
+  const pumps = evs.filter((e) => e.type === 'pump' && e.start >= from && e.start < to);
+  const pumpMl = sum(pumps.map((p) => p.ml || 0));
+
   const diapers = evs.filter((e) => e.type === 'diaper' && e.start >= from && e.start < to);
   const pee = diapers.filter((d) => d.kind === 'pee' || d.kind === 'both').length;
   const poo = diapers.filter((d) => d.kind === 'poo' || d.kind === 'both').length;
@@ -55,6 +58,7 @@ export function periodStats(events, from, to, now) {
     wake: { avgMs: avg(windows), count: windows.length },
     bottle: { count: bottles.length, perDayCount: bottles.length / days, ml, perDayMl: ml / days, avgMl: bottles.length ? ml / bottles.length : null, avgGapMs: avg(gaps) },
     nursing: { count: sessions, perDayCount: sessions / days, perDayMs: nursMs / days },
+    pump: { count: pumps.length, perDayCount: pumps.length / days, ml: pumpMl, perDayMl: pumpMl / days, avgMl: pumps.length ? pumpMl / pumps.length : null },
     diaper: { count: diapers.length, perDay: diapers.length / days, peePerDay: pee / days, pooPerDay: poo / days },
   };
 }
