@@ -180,3 +180,56 @@ body.pulling::before { content: '↻'; position: fixed; top: -44px; left: 50%; t
 .bar:last-child i.night { background: #b8892e; }
 .legend { display: flex; gap: 14px; justify-content: center; font-size: 12px; color: var(--muted); margin: 2px 0 0; }
 .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+
+/* ---------- animated baby avatar (header, top right) ---------- */
+.head-right { display: flex; align-items: center; gap: 10px; }
+.avatar { width: 58px; height: 58px; flex: none; }
+.avatar svg { width: 100%; height: 100%; display: block; overflow: visible; }
+.av-bg { fill: var(--tile); stroke: rgba(255,255,255,.08); stroke-width: 2; transition: fill .6s; }
+.av-gold { fill: var(--gold); }
+.av-cheek { fill: #f29a9a; opacity: .5; }
+.av-zzz text { font: 700 13px system-ui, sans-serif; fill: #c9cff5; opacity: 0; }
+.av-heart { fill: #ff8fb1; opacity: 0; }
+.av-spark path { fill: var(--gold); opacity: 0; }
+.av-eyes-closed, .av-suck, .av-bottle, .av-smile { display: none; }
+.av-body, .av-head, .av-eyes-open, .av-bottle, .av-suck, .av-heart, .av-spark path, .av-zzz text { transform-box: fill-box; transform-origin: center; }
+.av-body { transform-origin: 50% 100%; }
+
+/* awake: pacifier, blinks every few seconds, little head wiggle */
+.s-awake .av-eyes-open { animation: av-blink 4.5s infinite; }
+.s-awake .av-head { animation: av-wiggle 7s ease-in-out infinite; transform-origin: 50% 90%; }
+.s-awake.fresh .av-spark path { animation: av-twinkle 1.8s ease-in-out infinite; }
+.s-awake.fresh .av-spark path + path { animation-delay: .9s; }
+
+/* sleeping: closed eyes, soft smile, slow breathing, floating Zzz, night-blue badge */
+.s-sleep .av-bg { fill: #1b2147; }
+.s-sleep .av-eyes-open, .s-sleep .av-paci { display: none; }
+.s-sleep .av-eyes-closed, .s-sleep .av-smile { display: inline; }
+.s-sleep .av-body { animation: av-breathe 3.6s ease-in-out infinite; }
+.s-sleep .av-zzz text { animation: av-z 3.6s ease-in infinite; }
+.s-sleep .av-zzz text:nth-child(2) { animation-delay: 1.2s; }
+.s-sleep .av-zzz text:nth-child(3) { animation-delay: 2.4s; }
+
+/* eating: bottle (formula) or a heart (breast), with a little sucking motion */
+.s-eat .av-bg { fill: #2e2f5e; }
+.s-eat .av-paci { display: none; }
+.s-eat .av-suck { display: inline; animation: av-suck .9s ease-in-out infinite; }
+.s-eat.bottle .av-bottle { display: inline; animation: av-sip .9s ease-in-out infinite; }
+.s-eat.breast .av-heart { animation: av-heart 1.8s ease-in-out infinite; }
+.s-eat .av-eyes-open { animation: av-sleepy 5s ease-in-out infinite; }
+
+@keyframes av-blink { 0%, 92%, 100% { transform: scaleY(1); } 95% { transform: scaleY(.1); } }
+@keyframes av-wiggle { 0%, 70%, 100% { transform: rotate(0); } 76% { transform: rotate(-5deg); } 84% { transform: rotate(4deg); } 90% { transform: rotate(-2deg); } }
+@keyframes av-breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.035) translateY(-.6px); } }
+@keyframes av-z { 0% { opacity: 0; transform: translate(0, 4px) scale(.7); } 25% { opacity: 1; } 100% { opacity: 0; transform: translate(6px, -8px) scale(1.15); } }
+@keyframes av-suck { 0%, 100% { transform: scale(1); } 50% { transform: scale(.7, .85); } }
+@keyframes av-sip { 0%, 100% { transform: translate(0, 0); } 50% { transform: translate(-1px, -1.2px); } }
+@keyframes av-heart { 0%, 100% { opacity: .85; transform: scale(.85); } 50% { opacity: 1; transform: scale(1.1) translateY(-2px); } }
+@keyframes av-sleepy { 0%, 100% { transform: scaleY(1); } 50% { transform: scaleY(.55); } }
+@keyframes av-twinkle { 0%, 100% { opacity: 0; transform: scale(.4); } 50% { opacity: 1; transform: scale(1); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .avatar * { animation: none !important; }
+  .s-sleep .av-zzz text { opacity: .9; }
+  .s-eat.breast .av-heart, .s-awake.fresh .av-spark path { opacity: 1; }
+}
