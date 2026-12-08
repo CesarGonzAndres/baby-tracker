@@ -6,7 +6,7 @@ const MIN = 60000;
 const RECENT = 15 * MIN; // a bottle/feed logged this recently still shows her eating
 
 // The look that ships. One of 'A' (cartoon), 'B' (kawaii), 'C' (sticker), 'D' (illustrated).
-export const AVATAR_STYLE = 'A';
+export const AVATAR_STYLE = 'D';
 
 export function avatarState(events, now = Date.now()) { // events are newest first
   const sleep = events.find((e) => e.type === 'sleep');
