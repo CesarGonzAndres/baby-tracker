@@ -197,7 +197,8 @@ body.pulling::before { content: '↻'; position: fixed; top: -44px; left: 50%; t
 
 /* awake: pacifier, blinks every few seconds, little head wiggle */
 .s-awake .av-eyes-open { animation: av-blink 4.5s infinite; }
-.s-awake .av-head { animation: av-wiggle 7s ease-in-out infinite; transform-origin: 50% 90%; }
+.s-awake .av-head { animation: av-wiggle 5s ease-in-out infinite; transform-origin: 50% 90%; }
+.av-wisp { transform-box: fill-box; transform-origin: 50% 100%; animation: av-sway 3s ease-in-out infinite; }
 .s-awake.fresh .av-spark path { animation: av-twinkle 1.8s ease-in-out infinite; }
 .s-awake.fresh .av-spark path + path { animation-delay: .9s; }
 
@@ -213,14 +214,17 @@ body.pulling::before { content: '↻'; position: fixed; top: -44px; left: 50%; t
 /* eating: bottle (formula) or a heart (breast), with a little sucking motion */
 .s-eat .av-bg { fill: #2e2f5e; }
 .s-eat .av-paci { display: none; }
+.s-eat .av-head { animation: av-nod .9s ease-in-out infinite; transform-origin: 50% 90%; }
 .s-eat .av-suck { display: inline; animation: av-suck .9s ease-in-out infinite; }
 .s-eat.bottle .av-bottle { display: inline; animation: av-sip .9s ease-in-out infinite; }
 .s-eat.breast .av-heart { animation: av-heart 1.8s ease-in-out infinite; }
 .s-eat .av-eyes-open { animation: av-sleepy 5s ease-in-out infinite; }
 
 @keyframes av-blink { 0%, 92%, 100% { transform: scaleY(1); } 95% { transform: scaleY(.1); } }
-@keyframes av-wiggle { 0%, 70%, 100% { transform: rotate(0); } 76% { transform: rotate(-5deg); } 84% { transform: rotate(4deg); } 90% { transform: rotate(-2deg); } }
-@keyframes av-breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.035) translateY(-.6px); } }
+@keyframes av-wiggle { 0%, 60%, 100% { transform: rotate(0); } 68% { transform: rotate(-7deg); } 78% { transform: rotate(6deg); } 86% { transform: rotate(-3deg); } }
+@keyframes av-sway { 0%, 100% { transform: rotate(-4deg); } 50% { transform: rotate(4deg); } }
+@keyframes av-nod { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(1px) rotate(1deg); } }
+@keyframes av-breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.05) translateY(-1px); } }
 @keyframes av-z { 0% { opacity: 0; transform: translate(0, 4px) scale(.7); } 25% { opacity: 1; } 100% { opacity: 0; transform: translate(6px, -8px) scale(1.15); } }
 @keyframes av-suck { 0%, 100% { transform: scale(1); } 50% { transform: scale(.7, .85); } }
 @keyframes av-sip { 0%, 100% { transform: translate(0, 0); } 50% { transform: translate(-1px, -1.2px); } }
