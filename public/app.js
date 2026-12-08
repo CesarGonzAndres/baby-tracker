@@ -1,6 +1,7 @@
 import { t, setLang, getLang, applyStatic } from './i18n.js';
 import { createStore, isLocal } from './store.js';
 import { summary, nightOf, nightOverlap } from './stats.js';
+import { renderAvatar } from './avatar.js';
 
 const $ = (s) => document.querySelector(s);
 const MIN = 60000, HOUR = 60 * MIN, DAY = 24 * HOUR;
@@ -168,6 +169,7 @@ function renderHome() {
   $('#food-count').textContent = todayCount('nursing') + todayCount('bottle') || '';
   $('#baby-name').textContent = settings.babyName || t('addName');
   $('#baby-age').textContent = ageLabel(ageDays());
+  renderAvatar($('#avatar'), events, t);
   renderNap();
 }
 
