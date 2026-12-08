@@ -113,7 +113,7 @@ function styleD() {
     <radialGradient id="avD-bg" cx="50%" cy="30%" r="75%"><stop offset="0" stop-color="#3d4880"/><stop offset="1" stop-color="#232b57"/></radialGradient>
     <radialGradient id="avD-eye" cx="40%" cy="35%" r="70%"><stop offset="0" stop-color="#5a3a2c"/><stop offset=".6" stop-color="#24150f"/><stop offset="1" stop-color="#120a07"/></radialGradient>
     <linearGradient id="avD-hair" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4a3025"/><stop offset="1" stop-color="#1f130e"/></linearGradient>`;
-  const strand = 'fill="none" stroke="url(#avD-hair)" stroke-width="1.5" stroke-linecap="round"';
+  const strand = 'fill="none" stroke="url(#avD-hair)" stroke-width="1.4" stroke-linecap="round"';
   return frame('style="fill:url(#avD-bg)"', `<g class="av-body">
     <path d="M14 100 C18 84 34 80 50 80 C66 80 82 84 86 100 Z" fill="#f4a7b9"/>
     <path d="M40 82 Q50 88 60 82" fill="none" stroke="#fff" stroke-width="2" opacity=".7"/>
@@ -123,8 +123,9 @@ function styleD() {
       <circle cx="23.5" cy="64" r="2" class="av-gold"/><circle cx="23" cy="63.4" r=".7" fill="#fff8d6"/>
       <circle cx="76.5" cy="64" r="2" class="av-gold"/><circle cx="76" cy="63.4" r=".7" fill="#fff8d6"/>
       <ellipse cx="50" cy="56" rx="27" ry="26.5" fill="url(#avD-skin)"/>
-      <path fill="url(#avD-hair)" d="M23 54 C20 34 35 25 50 25 C66 25 81 34 77 54 C74 45 68 40 61 41 C57 37 50 37 46 40 C38 39 27 45 23 54 Z"/>
-      <path ${strand} d="M44 27 Q40 17 45 12 M49 26 Q49 14 55 9 M54 26 Q59 16 65 15 M40 29 Q33 21 35 15 M60 28 Q68 21 74 23"/>
+      <path fill="url(#avD-hair)" d="M21 61 C17 49 18 38 24 31 C22 25 27 20 32 21 C33 15 39 12 44 15 C47 9 54 9 57 13 C62 10 69 13 70 18 C76 19 81 25 78 32 C83 39 83 51 79 61 C77 53 75 48 72 45 L70.5 49 C68.5 45 66 42.5 63 41.5 L61.5 46.5 C59 42.5 56 40.5 53 40.5 L50 45 C48 41.5 45 40.5 42 41.5 L39.5 47 C37.5 43.5 34.5 43.5 31.5 45.5 L29.5 50 C27 48 25 51 24 55 Z"/>
+      <path fill="none" stroke="#6b4636" stroke-width="1" stroke-linecap="round" opacity=".55" d="M52 17 Q40 21 29 34 M55 17 Q67 21 75 34 M51 20 Q47 30 43 40 M56 20 Q60 30 62 40 M47 15 Q35 17 25 29 M58 15 Q70 16 77 26"/>
+      <path class="av-wisp" ${strand} d="M55 13 Q57 5 63 3 M50 12 Q47 5 50 1 M60 13 Q68 8 74 10 M44 15 Q38 9 33 10 M70 18 Q78 15 82 19 M24 31 Q18 29 16 33"/>
       <ellipse cx="35" cy="66" rx="6" ry="3.5" fill="#f08a8a" opacity=".38"/><ellipse cx="65" cy="66" rx="6" ry="3.5" fill="#f08a8a" opacity=".38"/>
       <g class="av-eyes-open">
         <ellipse cx="40" cy="56" rx="4.6" ry="5.4" fill="url(#avD-eye)"/><ellipse cx="60" cy="56" rx="4.6" ry="5.4" fill="url(#avD-eye)"/>
