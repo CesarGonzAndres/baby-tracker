@@ -251,3 +251,14 @@ body.night .chip.done { background: #1d3029; border-color: #2f6b50; }
 body.night #toast { background: #2a2c36; color: var(--text); }
 body.night #toast button { color: var(--gold); }
 body.night nav { background: #11131d; }
+
+.tl { position: relative; height: 26px; background: var(--tile); border-radius: 8px; overflow: hidden; flex: 1; }
+.tl i { position: absolute; display: block; }
+.tl .sl { top: 0; bottom: 0; background: #5a639c; opacity: .85; }
+.tl .f { top: 3px; width: 9px; height: 9px; margin-left: -4px; border-radius: 50%; background: var(--gold); }
+.tl .f.p { background: transparent; border: 2px solid var(--gold); }
+.tl .d { bottom: 3px; width: 6px; height: 6px; margin-left: -3px; border-radius: 50%; background: #c9d0f0; }
+.tl .now { top: 0; bottom: 0; width: 2px; background: var(--text); opacity: .8; }
+.tl-row { display: flex; align-items: center; gap: 8px; margin: 5px 0; }
+.tl-row > span { width: 34px; font-size: 12px; color: var(--muted); text-transform: capitalize; }
+.tl-axis { display: flex; justify-content: space-between; font-size: 10px; color: var(--muted); margin-top: 3px; flex: 1; }

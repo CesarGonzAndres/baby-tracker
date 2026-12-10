@@ -360,6 +360,36 @@ function bars(series, key, fmt) {
   const max = Math.max(1, ...series.map((s) => s[key]));
   return `<div class="bars">${series.map((s) => `<div class="bar"><i style="height:${Math.round((s[key] / max) * 62)}%"></i><b>${fmt(s[key])}</b><small>${new Date(s.from).toLocaleDateString(getLang(), { weekday: 'narrow' })}</small></div>`).join('')}</div>`;
 }
+// One 24h strip: sleep as blocks, feeds as gold dots (top), diapers as small dots (bottom).
+function dayStrip(day) {
+  const end = addDaysTs(day, 1), now = Date.now();
+  const pct = (ts) => Math.max(0, Math.min(100, ((ts - day) / (end - day)) * 100));
+  let h = '';
+  for (const e of events) {
+    if (e.type === 'sleep') {
+      const s = Math.max(e.start, day), f = Math.min(e.end ?? now, end);
+      if (f > s) h += `<i class="sl" style="left:${pct(s)}%;width:${Math.max(0.6, pct(f) - pct(s))}%"></i>`;
+    } else if (e.start >= day && e.start < end) {
+      if (e.type === 'nursing' || e.type === 'bottle' || e.type === 'pump') h += `<i class="f ${e.type === 'pump' ? 'p' : ''}" style="left:${pct(e.start)}%"></i>`;
+      else if (e.type === 'diaper') h += `<i class="d" style="left:${pct(e.start)}%"></i>`;
+    }
+  }
+  if (now >= day && now < end) h += `<i class="now" style="left:${pct(now)}%"></i>`;
+  return `<div class="tl">${h}</div>`;
+}
+const addDaysTs = (ts, n) => { const d = new Date(ts); d.setDate(d.getDate() + n); return d.getTime(); };
+function rhythmCard() {
+  const today = startOfToday();
+  const axis = `<div class="tl-axis"><span>0</span><span>6</span><span>12</span><span>18</span><span>24</span></div>`;
+  const legend = `<p class="legend"><span><i style="background:#5a639c"></i>${t('sleep')}</span><span><i style="background:var(--gold);border-radius:50%"></i>${t('food')}</span><span><i style="background:#9aa3c7;border-radius:50%"></i>${t('diaper')}</span></p>`;
+  if (period === 'day') return `<section class="card"><h3>🕒 ${t('rhythmTitle')}</h3>${dayStrip(today)}${axis}${legend}</section>`;
+  const rows = [];
+  for (let i = 6; i >= 0; i--) {
+    const d = addDaysTs(today, -i);
+    rows.push(`<div class="tl-row"><span>${new Date(d).toLocaleDateString(getLang(), { weekday: 'short' })}</span>${dayStrip(d)}</div>`);
+  }
+  return `<section class="card"><h3>🕒 ${t('rhythmWeek')}</h3>${rows.join('')}<div class="tl-row"><span></span>${axis}</div>${legend}</section>`;
+}
 function nightBars(series) {
   const max = Math.max(1, ...series.map((s) => s.sleep));
   return `<div class="bars">${series.map((s) => `<div class="bar"><b>${s.sleep ? num(s.sleep / HOUR) + 'h' : ''}</b><i class="day" style="height:${Math.round((s.day / max) * 62)}%"></i><i class="night" style="height:${Math.round((s.night / max) * 62)}%"></i><small>${new Date(s.from).toLocaleDateString(getLang(), { weekday: 'narrow' })}</small></div>`).join('')}</div>`
@@ -377,7 +407,7 @@ function renderSummary() {
     : `<p class="muted small center">${t('todaySoFar')}</p>`;
   const ins = period === 'week' ? insights(cur, prev, series) : [];
   const insCard = ins.length ? `<section class="card ins"><h3>✨ ${t('insTitle')}</h3>${ins.map(([i, x]) => `<p>${i ? `<span>${i}</span>` : ''}${esc(x)}</p>`).join('')}</section>` : '';
-  body.innerHTML = note + insCard
+  body.innerHTML = note + rhythmCard() + insCard
     + card('☾', t('sleep'), rows.sleep, series ? `<p class="chart-t">${t('nightByDay')}</p>${nightBars(series)}` : '')
     + card('🍼', t('bottle'), rows.bottle, series ? `<p class="chart-t">${t('mlByDay')}</p>${bars(series, 'ml', (v) => v || '')}` : '')
     + (rows.nursing ? card('♡', t('nursing'), rows.nursing) : '')
