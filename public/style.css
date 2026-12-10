@@ -237,3 +237,17 @@ body.pulling::before { content: '↻'; position: fixed; top: -44px; left: 50%; t
   .s-sleep .av-zzz text { opacity: .9; }
   .s-eat.breast .av-heart, .s-awake.fresh .av-spark path { opacity: 1; }
 }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip { background: var(--tile); border-radius: 16px; padding: 10px 14px; font-size: 15px; text-align: left; }
+.chip small { display: block; color: var(--muted); font-size: 12px; }
+.chip.done { background: #24443a; border: 1px solid #3f8f6b; }
+.item-row { display: flex; justify-content: space-between; align-items: center; padding: 6px 0; }
+.item-row button { color: var(--danger); padding: 4px 10px; }
+.repeat { width: 100%; background: var(--tile-hi); border-radius: 14px; padding: 12px; margin: 6px 0 10px; font-weight: 600; }
+body.night { --bg: #090b14; --bg2: #10131f; --tile: #171a28; --tile-hi: #20243a; --text: #cdbd9c; --muted: #7b7566; --gold: #c58f3a; --danger: #c46a6a;
+  background: var(--bg); }
+body.night .tile.active { background: #232842; }
+body.night .chip.done { background: #1d3029; border-color: #2f6b50; }
+body.night #toast { background: #2a2c36; color: var(--text); }
+body.night #toast button { color: var(--gold); }
+body.night nav { background: #11131d; }

@@ -2,6 +2,7 @@ import { t, setLang, getLang, applyStatic } from './i18n.js';
 import { createStore, isLocal } from './store.js';
 import { summary, nightOf, nightOverlap } from './stats.js';
 import { renderAvatar } from './avatar.js';
+const isNightNow = (settings) => nightOverlap(Date.now(), Date.now() + 60000, nightOf(settings)) > 0;
 
 const $ = (s) => document.querySelector(s);
 const MIN = 60000, HOUR = 60 * MIN, DAY = 24 * HOUR;
@@ -171,10 +172,47 @@ function renderHome() {
   $('#baby-age').textContent = ageLabel(ageDays());
   renderAvatar($('#avatar'), events, t);
   renderNap();
+  renderDaily();
+  const dim = settings.dimNight !== false && isNightNow(settings);
+  document.body.classList.toggle('night', dim);
+  document.querySelector('meta[name=theme-color]')?.setAttribute('content', dim ? '#090b14' : '#141a33');
 }
 
+// ---------- daily routine (shared checklist that resets every day) ----------
+const dailyItems = () => (Array.isArray(settings.dailyItems) ? settings.dailyItems : []);
+const dailyToday = (item) => ofType('daily').find((e) => e.item === item && e.start >= startOfToday());
+function renderDaily() {
+  const items = dailyItems();
+  $('#daily').classList.toggle('hidden', !items.length);
+  $('#daily-list').innerHTML = items.map((it, i) => {
+    const d = dailyToday(it);
+    return `<button class="chip ${d ? 'done' : ''}" data-i="${i}">${d ? '✓ ' : '○ '}${esc(it)}${d ? `<small>${clock(d.start)}${d.by ? ' · ' + esc(d.by) : ''}</small>` : ''}</button>`;
+  }).join('');
+}
+$('#daily-list').onclick = (ev) => {
+  const b = ev.target.closest('.chip'); if (!b) return;
+  const item = dailyItems()[+b.dataset.i]; if (!item) return;
+  const d = dailyToday(item);
+  if (d) act(() => delU(d), t('dailyUndone', { x: item }));
+  else act(() => addU({ type: 'daily', item, start: Date.now(), end: Date.now() }), t('dailyDone', { x: item }));
+};
+function renderDailyItems() {
+  $('#daily-items').innerHTML = dailyItems().map((it, i) => `<div class="item-row"><span>${esc(it)}</span><button data-rm="${i}" aria-label="x">✕</button></div>`).join('');
+}
+$('#daily-items').onclick = (ev) => {
+  const b = ev.target.closest('[data-rm]'); if (!b) return;
+  store.saveSettings({ dailyItems: dailyItems().filter((_, i) => i !== +b.dataset.rm) });
+};
+$('#daily-add').onclick = () => {
+  const v = $('#daily-new').value.trim(); if (!v) return;
+  if (!dailyItems().includes(v)) store.saveSettings({ dailyItems: [...dailyItems(), v] });
+  $('#daily-new').value = '';
+};
+$('#set-dim').onchange = (e) => { store.saveSettings({ dimNight: e.target.checked }); };
+
+
 // ---------- history ----------
-const ICON = { sleep: '☾', wake: '☀', nursing: '♡', pump: '💧', bottle: '🍼', diaper: '◌' };
+const ICON = { daily: '✓', sleep: '☾', wake: '☀', nursing: '♡', pump: '💧', bottle: '🍼', diaper: '◌' };
 let filter = 'all';
 const FOOD = ['nursing', 'bottle', 'pump'];
 if (!['all', 'sleep', 'wake', 'food', 'diaper'].includes(filter)) filter = 'all';
@@ -187,6 +225,7 @@ function sleepIcon(e) {
   return nightOverlap(e.start, end, nightOf(settings)) * 2 >= end - e.start ? '🌙' : '🌤️';
 }
 function detail(e) {
+  if (e.type === 'daily') return t('daily');
   if (e.type === 'sleep' || e.type === 'wake') return e.end ? dur(e.end - e.start) : `${t('running')} · ${dur(Date.now() - e.start)}`;
   if (e.type === 'nursing') return `${sideName(e.side)} · ${e.end ? dur(e.end - e.start) : t('running')}`;
   if (e.type === 'pump') return `${e.ml} ml`;
@@ -213,7 +252,7 @@ function renderHistory() {
     const time = clock(e.start) + (e.end && e.type !== 'bottle' && e.type !== 'pump' && e.type !== 'diaper' ? `–${clock(e.end)}` : '');
     html += `<button class="row ${e.type === 'wake' ? 'wake' : ''}" data-id="${esc(e.id)}">
       <span class="row-icon">${e.type === 'sleep' ? sleepIcon(e) : ICON[e.type]}</span>
-      <span class="row-main"><b>${esc(t(e.type))}</b><small>${esc(detail(e))}${e.by ? ' · ' + esc(t('by', { n: e.by })) : ''}</small></span>
+      <span class="row-main"><b>${esc(e.type === 'daily' ? e.item : t(e.type))}</b><small>${esc(detail(e))}${e.by ? ' · ' + esc(t('by', { n: e.by })) : ''}</small></span>
       <span class="row-time">${esc(time)}</span></button>`;
   }
   list.innerHTML = html;
@@ -493,11 +532,14 @@ function onFood(tab) {
   tab = tab || (tabs.includes(foodTab) ? foodTab : tabs[0]);
   foodTab = tab;
   const body = foodBody(tab);
+  const lastMl = [ofType('bottle')[0], ofType('pump')[0]].filter(Boolean).sort((x, y) => y.start - x.start)[0];
   openSheet(`<h3>${t('food')}</h3>
+    ${lastMl ? `<button class="repeat" id="repeat">↻ ${t('repeatLast', { x: `${t(lastMl.type)} ${lastMl.ml} ml` })}</button>` : ''}
     ${tabs.length > 1 ? `<div class="choice three" id="ftabs">${tabs.map((k) => `<button data-tab="${k}" class="${k === tab ? 'on' : ''}">${t(k)}</button>`).join('')}</div>` : ''}
     <p class="muted center small">${t(tab === 'nursing' ? 'foodHintBreast' : tab === 'bottle' ? 'foodHintFormula' : 'foodHintPump')}</p>
     ${body.html}`, (s) => {
     s.querySelectorAll('[data-tab]').forEach((b) => b.onclick = () => onFood(b.dataset.tab));
+    s.querySelector('#repeat')?.addEventListener('click', () => { closeSheet(); act(() => addU({ type: lastMl.type, ml: lastMl.ml, start: Date.now(), end: Date.now() })); });
     body.bind(s);
   });
 }
@@ -521,7 +563,7 @@ const fromLocalInput = (v) => (v ? new Date(v).getTime() : null);
 function openEditor(e) {
   const isNew = !e.id;
   const hasEnd = e.type === 'sleep' || e.type === 'nursing';
-  openSheet(`<h3>${ICON[e.type]} ${t(e.type)} · ${isNew ? t('newEntry') : t('editEntry')}</h3>
+  openSheet(`<h3>${ICON[e.type]} ${esc(e.type === 'daily' ? e.item : t(e.type))} · ${isNew ? t('newEntry') : t('editEntry')}</h3>
     <label class="field">${t('start')}<input id="es" type="datetime-local" value="${toLocalInput(e.start)}"></label>
     ${hasEnd ? `<label class="field">${t('end')}<input id="ee" type="datetime-local" value="${e.end ? toLocalInput(e.end) : ''}"></label>` : ''}
     ${e.type === 'nursing' ? `<label class="field">${t('side')}<select id="eside"><option value="L">${t('left')}</option><option value="R">${t('right')}</option></select></label>` : ''}
@@ -539,6 +581,7 @@ function openEditor(e) {
     s.querySelector('#ev').onclick = () => {
       const start = fromLocalInput(s.querySelector('#es').value) || Date.now();
       const out = { type: e.type, start };
+      if (e.type === 'daily') out.item = e.item;
       if (hasEnd) {
         out.end = fromLocalInput(s.querySelector('#ee').value);
         if (out.end != null && out.end <= start) { s.querySelector('#eerr').textContent = t('endBeforeStart'); return; }
@@ -604,6 +647,8 @@ function renderSettings() {
   $('#set-name').value = settings.babyName || '';
   $('#set-name').placeholder = t('appName');
   $('#set-birth').value = settings.birthDate || '';
+  $('#set-dim').checked = settings.dimNight !== false;
+  renderDailyItems();
   $('#set-nfrom').value = settings.nightFrom || '19:00';
   $('#set-nto').value = settings.nightTo || '07:00';
   $('#set-notify').checked = localStorage.getItem('notify') === '1';

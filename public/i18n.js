@@ -31,6 +31,8 @@ const STR = {
     foodHintBreast: 'Elige el lado y se inicia el cronómetro. No hace falta anotar cantidad.', foodHintFormula: 'Anota cuántos ml tomó.', foodHintPump: 'Anota cuántos ml se extrajo.',
     nightWindow: 'Horario de noche', nightFrom: 'Desde', nightTo: 'Hasta', nightHelp: 'El sueño dentro de este horario cuenta como noche; el resto como día.',
     nightDay: 'Noche · Día', nightLabel: 'Noche', dayLabel2: 'Día', nightByDay: 'Sueño de noche y de día por día', inNightDay: 'De ese sueño, {n} fue de noche y {d} de día.', inNightUp: 'El sueño de noche subió un {p}% respecto a la semana anterior.', inNightDown: 'El sueño de noche bajó un {p}% respecto a la semana anterior.',
+    dailyTitle: 'Rutina de hoy', dailySettings: 'Rutina diaria (se reinicia cada día)', dailyPh: 'Ej: Vitamina D', dailyAddBtn: 'Agregar', dailyHelp: 'Cosas que se repiten cada día, como la vitamina D. Se marcan con un toque y las ven los dos.', daily: 'Rutina', dailyDone: 'Listo: {x}', dailyUndone: 'Desmarcado: {x}', dailyBy: 'por {n}',
+    repeatLast: 'Repetir última: {x}', dimNight: 'Pantalla tenue en el horario de noche',
     bothSides: 'Ambos', pumpHow: 'Extracción · ¿cuánta?', pumpPerDay: 'Extracción por día · veces', pumpMlPerDay: 'Leche extraída por día', inPump: 'Se extrajo unos {ml} ml por día en {n} sesiones (≈{avg} ml cada una).',
     nursingPerDay: 'Pecho por día · duración', diapersPerDay: 'Pañales por día', peePerDay: 'Con pipí por día', pooPerDay: 'Con caca por día',
     same: 'igual', vsPrev: 'Las flechas comparan con los 7 días anteriores.', noPrev: 'Cuando haya 2 semanas de datos verás la comparación.',
@@ -86,6 +88,8 @@ const STR = {
     foodHintBreast: 'Pick the side and the timer starts. No amount needed.', foodHintFormula: 'Log how many ml she drank.', foodHintPump: 'Log how many ml were pumped.',
     nightWindow: 'Night hours', nightFrom: 'From', nightTo: 'To', nightHelp: 'Sleep inside these hours counts as night; the rest as day.',
     nightDay: 'Night · Day', nightLabel: 'Night', dayLabel2: 'Day', nightByDay: 'Night and day sleep per day', inNightDay: 'Of that, {n} was at night and {d} during the day.', inNightUp: 'Night sleep is up {p}% from the week before.', inNightDown: 'Night sleep is down {p}% from the week before.',
+    dailyTitle: 'Today\'s routine', dailySettings: 'Daily routine (resets every day)', dailyPh: 'e.g. Vitamin D', dailyAddBtn: 'Add', dailyHelp: 'Things that repeat every day, like vitamin D. Tap to check them off; both of you see it.', daily: 'Routine', dailyDone: 'Done: {x}', dailyUndone: 'Unchecked: {x}', dailyBy: 'by {n}',
+    repeatLast: 'Repeat last: {x}', dimNight: 'Dim screen during night hours',
     bothSides: 'Both', pumpHow: 'Pumping · how much?', pumpPerDay: 'Pumping per day · sessions', pumpMlPerDay: 'Milk pumped per day', inPump: 'About {ml} ml were pumped per day over {n} sessions (≈{avg} ml each).',
     nursingPerDay: 'Nursing per day · length', diapersPerDay: 'Diapers per day', peePerDay: 'Wet per day', pooPerDay: 'Poo per day',
     same: 'same', vsPrev: 'Arrows compare with the previous 7 days.', noPrev: 'With 2 weeks of data you will see the comparison.',
@@ -124,4 +128,5 @@ export function t(key, vars = {}) {
 export function applyStatic() {
   document.documentElement.lang = lang;
   document.querySelectorAll('[data-i18n]').forEach(el => { el.textContent = t(el.dataset.i18n); });
+  document.querySelectorAll('[data-i18n-ph]').forEach(el => { el.placeholder = t(el.dataset.i18nPh); });
 }

@@ -66,6 +66,10 @@
           <span class="count" id="diaper-count"></span>
         </button>
       </div>
+      <section id="daily" class="card hidden">
+        <h3>✓ <span data-i18n="dailyTitle"></span></h3>
+        <div id="daily-list" class="chips"></div>
+      </section>
       <p class="hint" data-i18n="countsHint"></p>
     </main>
 
@@ -102,6 +106,11 @@
         <div class="two-cols"><label class="field"><span data-i18n="nightFrom"></span><input id="set-nfrom" type="time"></label>
         <label class="field"><span data-i18n="nightTo"></span><input id="set-nto" type="time"></label></div>
         <p class="muted small" data-i18n="nightHelp"></p></div>
+      <label class="check"><input id="set-dim" type="checkbox"> <span data-i18n="dimNight"></span></label>
+      <div class="field"><span data-i18n="dailySettings"></span>
+        <div id="daily-items"></div>
+        <div class="inline"><input id="daily-new" type="text" maxlength="30" data-i18n-ph="dailyPh"><button class="ghost" id="daily-add" data-i18n="dailyAddBtn"></button></div>
+        <p class="muted small" data-i18n="dailyHelp"></p></div>
       <label class="check"><input id="set-notify" type="checkbox"> <span data-i18n="notifyNap"></span></label>
       <p class="muted small" id="notify-note"></p>
       <label class="field"><span data-i18n="language"></span>
