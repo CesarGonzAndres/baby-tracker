@@ -2,6 +2,7 @@ import { t, setLang, getLang, applyStatic } from './i18n.js';
 import { createStore, isLocal } from './store.js';
 import { summary, nightOf, nightOverlap } from './stats.js';
 import { renderAvatar } from './avatar.js';
+import { icon } from './icons.js';
 const isNightNow = (settings) => nightOverlap(Date.now(), Date.now() + 60000, nightOf(settings)) > 0;
 
 const $ = (s) => document.querySelector(s);
@@ -118,6 +119,7 @@ function setStrip(boxes) {
   el.innerHTML = boxes.map((b) => `<div class="box ${b.on ? 'on' : ''}"><small>${b.icon} ${esc(b.label)}</small><b>${esc(b.val)}</b><small>${esc(b.sub)}</small></div>`).join('');
 }
 
+function setIcon(sel, name) { const el = $(sel); if (el.dataset.i !== name) { el.dataset.i = name; el.innerHTML = icon(name, 34); } }
 function renderHome() {
   const now = Date.now();
   const sleepRun = running('sleep'), sleepLast = lastDone('sleep');
@@ -149,7 +151,10 @@ function renderHome() {
   const sleepTile = document.querySelector('[data-type=sleep]');
   sleepTile.classList.toggle('active', !!sleepRun);
   sleepTile.classList.toggle('awake', !sleepRun && !!sleepLast);
-  $('#sleep-icon').textContent = sleepRun ? '■' : '▶';
+  setIcon('#sleep-icon', sleepRun ? 'sun' : 'moon');
+  setIcon('#food-icon', running('nursing') ? 'nursing' : 'bottle');
+  setIcon('#diaper-icon', 'diaper');
+  for (const k of ['sleep', 'food', 'diaper']) document.querySelector(`[data-type=${k}]`).setAttribute('aria-label', t(k));
   $('#sleep-title').textContent = t('sleep');
   $('#sleep-time').textContent = '';
   $('#sleep-sub').textContent = sleepRun ? t('tapToWake') : t('tapToSleep');
@@ -173,9 +178,18 @@ function renderHome() {
   renderAvatar($('#avatar'), events, t);
   renderNap();
   renderDaily();
+  renderRecent();
   const dim = settings.dimNight !== false && isNightNow(settings);
   document.body.classList.toggle('night', dim);
-  document.querySelector('meta[name=theme-color]')?.setAttribute('content', dim ? '#090b14' : '#141a33');
+  document.querySelector('meta[name=theme-color]')?.setAttribute('content', dim ? '#090b14' : '#0e1013');
+}
+
+// Last few entries of today on Home, so the day reads as a short feed.
+function renderRecent() {
+  const t0 = startOfToday();
+  const list = events.filter((e) => e.start >= t0 && e.type !== 'daily').slice(0, 5);
+  $('#recent').classList.toggle('hidden', !list.length);
+  $('#recent-list').innerHTML = list.map((e) => `<div class="feed-row"><span class="feed-ic ${e.type}" title="${esc(t(e.type))}">${icon(e.type === 'sleep' ? (sleepIcon(e) === '🌙' ? 'moon' : 'moonDay') : e.type, 20)}</span><span class="feed-main"><b>${esc(t(e.type))}</b><small>${esc(detail(e))}</small></span><span class="feed-time">${clock(e.start)}</span></div>`).join('');
 }
 
 // ---------- daily routine (shared checklist that resets every day) ----------
@@ -381,7 +395,7 @@ const addDaysTs = (ts, n) => { const d = new Date(ts); d.setDate(d.getDate() + n
 function rhythmCard() {
   const today = startOfToday();
   const axis = `<div class="tl-axis"><span>0</span><span>6</span><span>12</span><span>18</span><span>24</span></div>`;
-  const legend = `<p class="legend"><span><i style="background:#5a639c"></i>${t('sleep')}</span><span><i style="background:var(--gold);border-radius:50%"></i>${t('food')}</span><span><i style="background:#9aa3c7;border-radius:50%"></i>${t('diaper')}</span></p>`;
+  const legend = `<p class="legend"><span><i style="background:#7a5cf0"></i>${t('sleep')}</span><span><i style="background:var(--gold);border-radius:50%"></i>${t('food')}</span><span><i style="background:#9aa3c7;border-radius:50%"></i>${t('diaper')}</span></p>`;
   if (period === 'day') return `<section class="card"><h3>🕒 ${t('rhythmTitle')}</h3>${dayStrip(today)}${axis}${legend}</section>`;
   const rows = [];
   for (let i = 6; i >= 0; i--) {
@@ -393,7 +407,7 @@ function rhythmCard() {
 function nightBars(series) {
   const max = Math.max(1, ...series.map((s) => s.sleep));
   return `<div class="bars">${series.map((s) => `<div class="bar"><b>${s.sleep ? num(s.sleep / HOUR) + 'h' : ''}</b><i class="day" style="height:${Math.round((s.day / max) * 62)}%"></i><i class="night" style="height:${Math.round((s.night / max) * 62)}%"></i><small>${new Date(s.from).toLocaleDateString(getLang(), { weekday: 'narrow' })}</small></div>`).join('')}</div>`
-    + `<p class="legend"><span><i style="background:#2f3a78"></i>${t('nightLabel')}</span><span><i style="background:#5a639c"></i>${t('dayLabel2')}</span></p>`;
+    + `<p class="legend"><span><i style="background:#3b3399"></i>${t('nightLabel')}</span><span><i style="background:#7a5cf0"></i>${t('dayLabel2')}</span></p>`;
 }
 function renderSummary() {
   document.querySelectorAll('#period button').forEach((b) => b.classList.toggle('on', b.dataset.p === period));

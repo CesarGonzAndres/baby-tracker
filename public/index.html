@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#141a33">
+  <meta name="theme-color" content="#0e1013">
   <title>Baby</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon-192.png">
@@ -41,7 +41,7 @@
 
       <div class="tiles">
         <button class="tile wide" data-type="sleep">
-          <span class="play" id="sleep-icon">▶</span>
+          <span class="badge" id="sleep-icon"></span>
           <span class="tile-text">
             <span class="tile-title" id="sleep-title"></span>
             <span class="tile-time" id="sleep-time"></span>
@@ -50,6 +50,7 @@
           <span class="count" id="sleep-count"></span>
         </button>
         <button class="tile wide" data-type="food">
+          <span class="badge" id="food-icon"></span>
           <span class="tile-text">
             <span class="tile-title" id="food-title"></span>
             <span class="tile-time" id="food-time"></span>
@@ -58,6 +59,7 @@
           <span class="count" id="food-count"></span>
         </button>
         <button class="tile wide" data-type="diaper">
+          <span class="badge" id="diaper-icon"></span>
           <span class="tile-text">
             <span class="tile-title" data-i18n="diaper"></span>
             <span class="tile-time" id="diaper-time"></span>
@@ -66,6 +68,10 @@
           <span class="count" id="diaper-count"></span>
         </button>
       </div>
+      <section id="recent" class="card hidden">
+        <h3><span data-i18n="recentTitle"></span></h3>
+        <div id="recent-list"></div>
+      </section>
       <section id="daily" class="card hidden">
         <h3>✓ <span data-i18n="dailyTitle"></span></h3>
         <div id="daily-list" class="chips"></div>
