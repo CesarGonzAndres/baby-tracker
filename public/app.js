@@ -473,12 +473,14 @@ window.addEventListener('popstate', () => closeSheet(true));
 if (window.visualViewport) {
   const vv = window.visualViewport, root = document.documentElement;
   const fit = () => {
-    // a pinch-zoom also shrinks the visual viewport; only treat the gap as a keyboard at normal zoom
-    const kb = vv.scale > 1.01 ? 0 : Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
+    // a pinch-zoom also shrinks the visual viewport, so only count the gap as a keyboard while a field has focus
+    const typing = document.activeElement?.matches('input:not([type=checkbox]), select, textarea');
+    const kb = typing ? Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop)) : 0;
     root.style.setProperty('--kb', kb + 'px'); root.style.setProperty('--vvh', Math.round(vv.height) + 'px');
     root.classList.toggle('kb', kb > 80);
   };
-  vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit); fit();
+  vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit);
+  document.addEventListener('focusin', fit); document.addEventListener('focusout', () => setTimeout(fit, 50)); fit();
 }
 $('#sheet').addEventListener('focusin', (ev) => {
   if (ev.target.matches('input, select')) setTimeout(() => { if (ev.target.isConnected && document.activeElement === ev.target) ev.target.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, 300);
