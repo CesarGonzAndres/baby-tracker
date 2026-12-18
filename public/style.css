@@ -77,6 +77,7 @@ input, select { font: inherit; font-size: 16px; /* under 16px iOS zooms the page
 /* iOS draws date/time inputs centred and wider than their box */
 input[type="datetime-local"], input[type="date"], input[type="time"] { -webkit-appearance: none; appearance: none; display: block; text-align: left; }
 input::-webkit-date-and-time-value { text-align: left; }
+input[type="checkbox"], input[type="radio"] { min-height: 0; padding: 0; width: auto; }
 
 #sheet-backdrop { position: fixed; inset: 0; background: #0008; z-index: 10; }
 #sheet {
@@ -131,7 +132,7 @@ html.kb #sheet { padding-bottom: 14px; }
 .tile.due { border-color: var(--gold); animation: pulse 2s ease-in-out infinite; }
 @keyframes pulse { 50% { box-shadow: 0 0 0 6px #f2c14e22; } }
 .check { display: flex; gap: 10px; align-items: center; margin: 16px 4px 4px; }
-.check input { width: 22px; height: 22px; min-height: 0; padding: 0; accent-color: var(--gold); }
+.check input { width: 22px; height: 22px; accent-color: var(--gold); }
 
 .tile-time { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -.3px; }
 .tile-time:empty { display: none; }
