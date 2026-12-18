@@ -469,6 +469,19 @@ function closeSheet(fromBack) {
   if (!fromBack && history.state?.sheet) history.back();
 }
 window.addEventListener('popstate', () => closeSheet(true));
+// iOS: keep the sheet above the on-screen keyboard and the focused field in view.
+if (window.visualViewport) {
+  const vv = window.visualViewport, root = document.documentElement;
+  const fit = () => {
+    const kb = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
+    root.style.setProperty('--kb', kb + 'px'); root.style.setProperty('--vvh', Math.round(vv.height) + 'px');
+    root.classList.toggle('kb', kb > 80);
+  };
+  vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit); fit();
+}
+$('#sheet').addEventListener('focusin', (ev) => {
+  if (ev.target.matches('input, select')) setTimeout(() => ev.target.scrollIntoView({ block: 'center', behavior: 'smooth' }), 300);
+});
 let sheetTimer;
 $('#sheet-backdrop').onclick = () => closeSheet();
 
