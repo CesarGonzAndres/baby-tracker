@@ -2,6 +2,15 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() { return request.auth != null; }
+    // Writes need an active plan: a running demo (trial), a paid plan not past its end date, or 'free' (set by hand for the founders).
+    // Reading and deleting always stay open, so nobody is ever locked out of their own data.
+    function planActive(fid) {
+      let f = get(/databases/$(database)/documents/families/$(fid)).data;
+      let now = request.time.toMillis();
+      return f.plan == 'free'
+        || (f.plan == 'demo' && f.trialEndsAt > now)
+        || (f.plan in ['monthly', 'annual'] && f.get('planEndsAt', 0) > now);
+    }
     function isMember(fid) { return signedIn() && exists(/databases/$(database)/documents/families/$(fid)/members/$(request.auth.uid)); }
 
     // Each user keeps a pointer to their family.
@@ -11,13 +20,16 @@ service cloud.firestore {
 
     // A family = one baby's shared log. Members are documents in families/{fid}/members/{uid}.
     match /families/{fid} {
-      // plan: 'demo' (7-day trial, nothing paid) | 'monthly' | 'annual'. Clients can only start a demo; paid plans are set server-side
-      // (console now, store-subscription webhook later), so a client can never upgrade itself.
+      // plan: 'demo' (7-day trial, nothing paid) | 'monthly' | 'annual' (+ planEndsAt) | 'free' | 'expired'.
+      // Clients can only start a demo of at most 8 days; every other plan value is written by the server (RevenueCat webhook / console).
       allow create: if signedIn() && request.resource.data.ownerUid == request.auth.uid
-        && request.resource.data.plan == 'demo' && request.resource.data.trialEndsAt is number;
+        && request.resource.data.plan == 'demo' && request.resource.data.trialEndsAt is number
+        && request.resource.data.trialEndsAt <= request.time.toMillis() + 8 * 86400000
+        && !('planEndsAt' in request.resource.data);
       allow read: if isMember(fid);
       allow update: if isMember(fid) && request.resource.data.ownerUid == resource.data.ownerUid
-        && request.resource.data.plan == resource.data.plan && request.resource.data.trialEndsAt == resource.data.trialEndsAt;
+        && request.resource.data.plan == resource.data.plan && request.resource.data.trialEndsAt == resource.data.trialEndsAt
+        && request.resource.data.get('planEndsAt', null) == resource.data.get('planEndsAt', null);
       allow delete: if isMember(fid) && resource.data.ownerUid == request.auth.uid;
 
       // Exactly two seats per family: 'papa' and 'mama'. A seat is a create-only document, so it can never be taken twice.
@@ -40,7 +52,10 @@ service cloud.firestore {
           || get(/databases/$(database)/documents/families/$(fid)).data.ownerUid == request.auth.uid);
       }
       // One or more children; each has its own events and settings underneath.
-      match /babies/{bid}/{document=**} { allow read, write: if isMember(fid); }
+      match /babies/{bid}/{document=**} {
+        allow read, delete: if isMember(fid);
+        allow create, update: if isMember(fid) && planActive(fid);
+      }
     }
 
     // Invite codes: anyone signed in can look one up by its exact code (no listing); only members create them.
@@ -49,6 +64,9 @@ service cloud.firestore {
       allow create: if signedIn() && isMember(request.resource.data.familyId);
       allow delete: if signedIn() && isMember(resource.data.familyId);
     }
+
+    // Remote kill-switch for old app builds: {minBuild: number}. Written from the console only.
+    match /config/{doc} { allow read: if signedIn(); }
 
     // Legacy single-family data (v1). Kept only so the original two accounts can import it, then it can be removed.
     function legacy() {
