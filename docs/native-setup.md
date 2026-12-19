@@ -24,3 +24,12 @@ La app (`public/`) se empaqueta con Capacitor: `android/` e `ios/` son los proye
 - El inicio de sesión nativo (Google/Apple) está programado pero **sin probar** hasta tener los archivos de Firebase.
 - Firebase se carga desde internet (CDN): sin conexión en el primer arranque no abre. Mejora: incluir los módulos dentro de la app.
 - Compras integradas (RevenueCat) y bloqueo al terminar la prueba: Fase 3.
+
+## Cobros y servidor (Fase 3)
+1. RevenueCat: crear proyecto, conectar App Store Connect y Google Play, crear los productos `mensual` ($4.99) y `anual` ($29.99) con prueba gratis de 7 días en cada tienda, y un *offering* actual con los dos paquetes. Copiar las claves públicas del SDK a `public/app-config.js` (`revenueCatKeys`).
+2. Firebase: plan Blaze con alerta de gasto; `cd functions && npm i`; `firebase functions:secrets:set REVENUECAT_WEBHOOK_AUTH`; `firebase deploy --only functions,firestore:rules`.
+3. RevenueCat > Integrations > Webhooks: URL de la función `revenuecatWebhook` (región southamerica-west1) y el mismo valor del secreto en el encabezado Authorization.
+4. Poner `useServerFunctions: true` en `public/app-config.js` cuando las funciones estén publicadas.
+5. Familias fundadoras: en la consola de Firestore, `families/{id}` > campo `plan` = `free`, para que nunca se bloqueen.
+6. Subir `appBuild` en cada versión de tienda; `config/app` con `{minBuild: N}` obliga a actualizar a las versiones más viejas.
+7. Firebase Authentication: habilitar los proveedores Correo/contraseña y Apple.
