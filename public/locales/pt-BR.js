@@ -73,4 +73,5 @@ export default {
     helpSection: 'Ajuda e dados', helpContact: 'Falar com o suporte', exportCsv: 'Exportar tudo (CSV)', exportDone: 'Arquivo pronto', loadMore: 'Ver registros anteriores', noMore: 'Não há mais registros.',
     updateTitle: 'Há uma nova versão', updateText: 'Atualize o Nidito na loja para continuar usando.', sexLabel: 'É', sexGirl: 'Menina', sexBoy: 'Menino', plan_free: 'Grátis', plan_expired: 'Vencido',
     avAwake_m: 'Está acordado', awakeFor_m: 'Acordado há', wake_m: 'Acordado', wasAwake_m: 'Esteve acordado', inWake_m: 'Fica acordado cerca de {t} entre os sonos.', inNoPoo_m: 'Não foi anotado cocô esta semana. Se for uma mudança para ele, podem comentar com o pediatra.',
+    verifyTitle: 'Confirme seu e-mail', verifyText: 'Enviamos um link de confirmação. Abra-o e volte aqui.', verifyDone: 'Já confirmei', verifyResend: 'Reenviar e-mail', verifySent: 'E-mail enviado.', verifyNot: 'Ainda não aparece como confirmado.', lockMaint: 'Estamos em manutenção: por enquanto você só pode ver os dados. Tente novamente daqui a pouco.',
 };

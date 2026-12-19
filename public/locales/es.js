@@ -74,4 +74,5 @@ screen: 'Pantalla', screenSetting: 'Registrar tiempo de pantalla', screenHelp: '
     helpSection: 'Ayuda y datos', helpContact: 'Escribir a soporte', exportCsv: 'Exportar todo (CSV)', exportDone: 'Archivo listo', loadMore: 'Ver registros anteriores', noMore: 'No hay más registros.',
     updateTitle: 'Hay una versión nueva', updateText: 'Actualiza Nidito desde la tienda para seguir usándola.', sexLabel: 'Es', sexGirl: 'Niña', sexBoy: 'Niño', plan_free: 'Gratis', plan_expired: 'Vencido',
     avAwake_m: 'Está despierto', awakeFor_m: 'Despierto hace', wake_m: 'Despierto', wasAwake_m: 'Estuvo despierto', inWake_m: 'Pasa despierto unas {t} entre sueños.', inNoPoo_m: 'No se anotó caca esta semana. Si es un cambio para él, pueden comentarlo al pediatra.', inBestDay_m: 'El día que más durmió fue {d} ({h}).',
+    verifyTitle: 'Confirma tu correo', verifyText: 'Te enviamos un enlace de confirmación. Ábrelo y vuelve aquí.', verifyDone: 'Ya lo confirmé', verifyResend: 'Reenviar correo', verifySent: 'Correo enviado.', verifyNot: 'Todavía no aparece confirmado.', lockMaint: 'Estamos en mantenimiento: por ahora solo puedes ver los datos. Vuelve a intentar en un rato.',
 };

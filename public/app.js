@@ -1,3 +1,4 @@
+import './monitor.js';
 import { t, setLang, setSex, getLang, applyStatic } from './i18n.js';
 import { createStore, isLocal } from './store.js';
 import { appConfig } from './app-config.js';
@@ -759,6 +760,11 @@ $('#btn-login-apple').onclick = loginGuard(() => store.loginApple());
 const emailArgs = () => { const e = $('#login-email').value.trim(), p = $('#login-pass').value; if (!e || !p) throw new Error(t('needEmail')); return [e, p]; };
 $('#btn-email-in').onclick = loginGuard(() => store.loginEmail(...emailArgs()));
 $('#btn-email-up').onclick = loginGuard(() => store.signUpEmail(...emailArgs()));
+$('#btn-verified').onclick = async () => {
+  try { const u = await store.refreshUser(); if (u.verified) location.reload(); else $('#verify-msg').textContent = t('verifyNot'); } catch (e) { $('#verify-msg').textContent = e.message; }
+};
+$('#btn-resend').onclick = async () => { try { await store.resendVerification(); $('#verify-msg').textContent = t('verifySent'); } catch (e) { $('#verify-msg').textContent = e.message; } };
+$('#btn-verify-logout').onclick = () => store.logout();
 $('#btn-email-reset').onclick = async () => {
   const e = $('#login-email').value.trim(); if (!e) { $('#login-error').textContent = t('needEmail'); return; }
   try { await store.resetPassword(e); $('#login-error').textContent = t('resetSent'); } catch (err) { $('#login-error').textContent = err.message; }
@@ -811,7 +817,10 @@ async function renderFamily() {
   try {
     $('#fam-invite').value = await store.inviteCode();
     $('#fam-members').textContent = (await store.members()).map((m) => `${t(m.role === 'mama' ? 'roleMama' : 'rolePapa')}: ${m.name}`).join(' · ');
-    $('#btn-import').classList.toggle('hidden', !(await store.hasLegacy()) || localStorage.getItem('imported') === '1');
+    // Looking for the old v1 data costs a read, so check once per device and remember a "nothing there" answer.
+    let legacy = false;
+    if (localStorage.getItem('imported') !== '1' && localStorage.getItem('noLegacy') !== '1') { legacy = await store.hasLegacy(); if (!legacy) localStorage.setItem('noLegacy', '1'); }
+    $('#btn-import').classList.toggle('hidden', !legacy);
   } catch (e) { console.error(e); }
 }
 $('#btn-invite-share').onclick = async () => {
@@ -830,11 +839,13 @@ $('#btn-delete-account').onclick = async () => {
 // ---------- plan, lock and paywall ----------
 // Writes need an active plan (rules enforce it too). Locked = read-only: view, export and delete stay possible.
 const planActive = (p) => !!p && (p.plan === 'free' || (p.plan === 'demo' && p.trialEndsAt > Date.now()) || (['monthly', 'annual'].includes(p.plan) && (p.planEndsAt || 0) > Date.now()));
-const isLocked = () => !isLocal && !!planInfo && !planActive(planInfo);
+let maintenance = false; // config/app.readOnly: emergency stop for every write
+const isLocked = () => !isLocal && (maintenance || (!!planInfo && !planActive(planInfo)));
 function renderLock() {
   const locked = isLocked();
   $('#lock-banner').classList.toggle('hidden', !locked);
-  if (locked) $('#lock-text').textContent = t(planInfo.plan === 'demo' ? 'lockDemoEnded' : 'lockPlanEnded');
+  if (locked) $('#lock-text').textContent = t(maintenance ? 'lockMaint' : planInfo.plan === 'demo' ? 'lockDemoEnded' : 'lockPlanEnded');
+  $('#btn-plans').classList.toggle('hidden', maintenance);
 }
 const storeName = () => (purchases.platform() === 'ios' ? t('storeApple') : t('storeGoogle'));
 async function openPaywall() {
@@ -863,7 +874,8 @@ async function openPaywall() {
 $('#btn-plans').onclick = openPaywall; $('#btn-plans2').onclick = openPaywall;
 
 // ---------- export, help, updates ----------
-const csvCell = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+// A leading = + - @ would run as a formula when the file is opened in a spreadsheet, so neutralise it.
+const csvCell = (v) => { let x = String(v ?? ''); if (/^[=+\-@\t\r]/.test(x)) x = "'" + x; return `"${x.replace(/"/g, '""')}"`; };
 $('#btn-export').onclick = async () => {
   const all = await store.allEvents();
   const kids = Object.fromEntries(babies.map((b) => [b.id, b.name]));
@@ -880,8 +892,10 @@ if (appConfig.supportEmail) { const a = $('#link-support'); a.href = 'mailto:' +
 $('#link-manage').href = appConfig.storeLinks[purchases.platform() === 'ios' ? 'ios' : 'android'];
 // Old builds of the store app can be told to update (config/app.minBuild in Firestore, written from the console).
 async function checkMinBuild() {
-  if (isLocal || !appConfig.appBuild) return;
-  if ((await store.minBuild()) > appConfig.appBuild) { $('#app').classList.add('hidden'); $('#family').classList.add('hidden'); $('#update-screen').classList.remove('hidden'); }
+  if (isLocal) return;
+  const c = await store.controls();
+  maintenance = c.readOnly === true; renderLock();
+  if (appConfig.appBuild && (c.minBuild || 0) > appConfig.appBuild) { $('#app').classList.add('hidden'); $('#family').classList.add('hidden'); $('#update-screen').classList.remove('hidden'); }
 }
 
 let unsubSet = null, unsubBabies = null, unsubPlan = null;
@@ -925,6 +939,10 @@ async function boot() {
   store.onAuth(async (user) => {
     unsub?.(); unsub = null; unsubSet?.(); unsubSet = null; unsubBabies?.(); unsubBabies = null; unsubPlan?.(); unsubPlan = null;
     if (!user) { $('#app').classList.add('hidden'); $('#family').classList.add('hidden'); $('#login').classList.remove('hidden'); return; }
+    if (!user.verified) { // password account that has not confirmed its email yet
+      $('#login').classList.add('hidden'); $('#app').classList.add('hidden'); $('#verify').classList.remove('hidden'); return;
+    }
+    $('#verify').classList.add('hidden');
     if (localStorage.getItem('consentPending')) { store.saveConsent().then(() => localStorage.removeItem('consentPending')).catch(() => {}); }
     let fam;
     try { fam = await store.loadFamily(); }

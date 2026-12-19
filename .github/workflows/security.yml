@@ -1,0 +1,21 @@
+name: Security
+on:
+  pull_request:
+  schedule: [{ cron: '0 12 * * 1' }]   # every Monday
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: npm ci
+      - name: Known vulnerabilities in shipped dependencies (fails on high or critical)
+        run: npm audit --omit=dev --audit-level=high
+      - name: Cloud Functions dependencies
+        run: cd functions && npm install --package-lock-only --ignore-scripts && npm audit --omit=dev --audit-level=high
+      - name: No credentials committed
+        run: |
+          ! git ls-files | grep -E '(google-services\.json|GoogleService-Info\.plist|\.keystore|\.jks|\.p8|\.p12|serviceAccount.*\.json)$'

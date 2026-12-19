@@ -75,4 +75,5 @@ screen: 'Screen time', screenSetting: 'Track screen time', screenHelp: 'To log b
     updateTitle: 'A new version is available', updateText: 'Update Nidito from the store to keep using it.', sexLabel: 'Is a', sexGirl: 'Girl', sexBoy: 'Boy', plan_free: 'Free', plan_expired: 'Expired',
     notifyNote_m: 'Alerts when his sleep window opens, based on his age. Works while the app is open or in the background.', needBirth_m: 'Add the birth date to work out his sleep window.',
     inNoPoo_m: 'No poo was logged this week. If that is a change for him, you can mention it to the pediatrician.', tapToSleep_m: 'Tap when he falls asleep', tapToWake_m: 'Tap when he wakes up', fellAsleepWhen_m: 'When did he fall asleep?', wokeUpWhen_m: 'When did he wake up?',
+    verifyTitle: 'Confirm your email', verifyText: 'We sent you a confirmation link. Open it and come back here.', verifyDone: 'I confirmed it', verifyResend: 'Resend email', verifySent: 'Email sent.', verifyNot: 'It does not show as confirmed yet.', lockMaint: 'We are doing maintenance: you can only view your data for now. Try again in a while.',
 };

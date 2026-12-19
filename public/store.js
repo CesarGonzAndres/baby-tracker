@@ -27,7 +27,7 @@ function localStore() {
   const readSet = () => JSON.parse(localStorage.getItem(SKEY()) || '{}');
   window.addEventListener('storage', (e) => { if (e.key === KEY()) emit(); if (e.key === SKEY()) setListeners.forEach(cb => cb(readSet())); });
   return {
-    user: { email: 'local', name: 'Test' },
+    user: { email: 'local', name: 'Test', verified: true },
     onAuth(cb) { cb(this.user); },
     async login() {}, async loginApple() {}, async logout() {},
     subscribe(cb, onErr) { listeners.add(cb); emit(); return () => listeners.delete(cb); },
@@ -52,10 +52,9 @@ function localStore() {
     async plan() { return { plan: 'free' }; },
     subscribePlan(cb) { cb({ plan: 'free' }); return () => {}; },
     familyId() { return 'local'; },
-    async loginEmail() {}, async signUpEmail() {}, async resetPassword() {}, async saveConsent() {},
+    async loginEmail() {}, async signUpEmail() {}, async resendVerification() {}, async refreshUser() { return this.user; }, async controls() { return {}; }, async resetPassword() {}, async saveConsent() {},
     async allEvents() { return read().sort((a, b) => b.start - a.start); },
     async eventsBefore(ms) { return read().filter((e) => e.start < ms).sort((a, b) => b.start - a.start).slice(0, 100); },
-    async minBuild() { return 0; },
     async leaveFamily() {}, async deleteAccount() {},
     async hasLegacy() { return false; }, async importLegacy() {},
   };
@@ -84,7 +83,7 @@ async function firebaseStore() {
   const pickBaby = (list) => { const saved = localStorage.getItem('bid:' + fid); bid = list.find((b) => b.id === saved)?.id || list[0].id; };
   const memberData = (extra = {}) => ({ email: me().email, name: (me().displayName || me().email).split(' ')[0], joinedAt: Date.now(), ...extra });
   const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0/O/1/I
-  const makeCode = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => CODE_CHARS[b % CODE_CHARS.length]).join('');
+  const makeCode = () => Array.from(crypto.getRandomValues(new Uint8Array(10)), (b) => CODE_CHARS[b % CODE_CHARS.length]).join('');
   const batched = async (refs, fn) => { // Firestore batches hold up to 500 writes
     for (let i = 0; i < refs.length; i += 400) { const b = F.writeBatch(db); refs.slice(i, i + 400).forEach((r) => fn(b, r)); await b.commit(); }
   };
@@ -95,7 +94,9 @@ async function firebaseStore() {
       A.getRedirectResult(auth).catch(() => {});
       A.onAuthStateChanged(auth, (u) => {
         if (!u) fid = null;
-        store.user = u ? { email: u.email, name: (u.displayName || u.email).split(' ')[0] } : null;
+        // Password accounts must prove they own the email (stops someone registering a password on another person's address first).
+        const verified = !!u && (u.emailVerified || u.providerData.some((p) => p.providerId !== 'password'));
+        store.user = u ? { email: u.email, name: (u.displayName || u.email).split(' ')[0], verified } : null;
         cb(store.user);
       });
     },
@@ -165,16 +166,17 @@ async function firebaseStore() {
       if (babies.length) pickBaby(babies);
     },
     async inviteCode() {
-      const f = await F.getDoc(fam());
-      if (f.data().inviteCode) return f.data().inviteCode;
+      const f = (await F.getDoc(fam())).data();
+      if (f.inviteCode && f.inviteCode.length === 10 && (f.inviteExpiresAt || 0) > Date.now() + 864e5) return f.inviteCode; // still good for 24h+
       return store.newInviteCode();
     },
     async newInviteCode() {
       const f = await F.getDoc(fam()), old = f.data().inviteCode, code = makeCode();
       const mine = (await store.members()).find((m) => m.uid === me().uid);
       const b = F.writeBatch(db);
-      b.set(F.doc(db, 'invites', code), { familyId: fid, createdBy: me().uid, role: mine?.role || 'papa' });
-      b.update(fam(), { inviteCode: code });
+      const expiresAt = Date.now() + 7 * 864e5; // one week
+      b.set(F.doc(db, 'invites', code), { familyId: fid, createdBy: me().uid, role: mine?.role || 'papa', expiresAt });
+      b.update(fam(), { inviteCode: code, inviteExpiresAt: expiresAt });
       if (old) b.delete(F.doc(db, 'invites', old));
       await b.commit();
       return code;
@@ -188,10 +190,12 @@ async function firebaseStore() {
       return (await F.getDocs(q)).docs.map((d) => ({ id: d.id, ...d.data() }));
     },
     async allEvents() { return (await F.getDocs(F.query(eventsCol(), F.orderBy('start', 'desc')))).docs.map((d) => ({ id: d.id, ...d.data() })); },
-    async minBuild() { try { return (await F.getDoc(F.doc(db, 'config', 'app'))).data()?.minBuild || 0; } catch { return 0; } },
+    async controls() { try { return (await F.getDoc(F.doc(db, 'config', 'app'))).data() || {}; } catch { return {}; } }, // {minBuild, readOnly}
     async saveConsent() { await F.setDoc(F.doc(db, 'users', me().uid), { consentAt: Date.now() }, { merge: true }); },
     async loginEmail(email, pw) { await A.signInWithEmailAndPassword(auth, email, pw); },
-    async signUpEmail(email, pw) { await A.createUserWithEmailAndPassword(auth, email, pw); },
+    async signUpEmail(email, pw) { const c = await A.createUserWithEmailAndPassword(auth, email, pw); await A.sendEmailVerification(c.user); },
+    async resendVerification() { await A.sendEmailVerification(me()); },
+    async refreshUser() { await me().reload(); await me().getIdToken(true); store.user = { ...store.user, verified: me().emailVerified || me().providerData.some((p) => p.providerId !== 'password') }; return store.user; },
     async resetPassword(email) { await A.sendPasswordResetEmail(auth, email); },
     async members() {
       const snap = await F.getDocs(F.collection(db, 'families', fid, 'members'));
@@ -221,7 +225,12 @@ async function firebaseStore() {
     async deleteAccount() {
       if (appConfig.useServerFunctions) { // complete server-side delete (functions/index.js), also removes the sign-in itself
         const { getFunctions, httpsCallable } = await import(FB + 'firebase-functions.js');
-        await httpsCallable(getFunctions(app, 'southamerica-west1'), 'deleteAccount')();
+        const call = () => httpsCallable(getFunctions(app, 'southamerica-west1'), 'deleteAccount')();
+        try { await call(); }
+        catch (e) { // needs a fresh sign-in: ask for it once, then retry
+          if (!String(e.message).includes('recent-login-required')) throw e;
+          await A.reauthenticateWithPopup(me(), new A.GoogleAuthProvider()); await me().getIdToken(true); await call();
+        }
         fid = null; await A.signOut(auth).catch(() => {}); return;
       }
       if (fid) await store.leaveFamily();
@@ -240,9 +249,10 @@ async function firebaseStore() {
     },
     async importLegacy() {
       const evs = await F.getDocs(F.collection(db, 'events'));
-      await batched(evs.docs, (b, d) => b.set(F.doc(eventsCol(), d.id), d.data())); // into the first child
+      const pick = (o, keys) => Object.fromEntries(keys.filter((k) => o[k] !== undefined).map((k) => [k, o[k]])); // the rules only accept known fields
+      await batched(evs.docs, (b, d) => b.set(F.doc(eventsCol(), d.id), pick(d.data(), ['type', 'start', 'end', 'side', 'ml', 'kind', 'by', 'mins', 'item']))); // into the first child
       const s = await F.getDoc(F.doc(db, 'meta', 'settings'));
-      if (s.exists()) await F.setDoc(settingsDoc(), s.data(), { merge: true });
+      if (s.exists()) await F.setDoc(settingsDoc(), pick(s.data(), ['babyName', 'birthDate', 'nightFrom', 'nightTo', 'dimNight', 'dailyItems', 'screenTime', 'sex']), { merge: true });
     },
 
     // ----- data -----

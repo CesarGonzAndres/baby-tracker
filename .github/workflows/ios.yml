@@ -5,6 +5,8 @@ on:
   pull_request:
     paths: ['public/**', 'ios/**', 'package.json', 'capacitor.config.json', '.github/workflows/ios.yml']
   workflow_dispatch:
+permissions:
+  contents: read   # least privilege: these jobs only read the repo
 jobs:
   build:
     runs-on: macos-26

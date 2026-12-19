@@ -3,6 +3,7 @@ import { defineSecret } from 'firebase-functions/params';
 import { initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import { getAuth } from 'firebase-admin/auth';
+import { timingSafeEqual } from 'node:crypto';
 import { planFromEvent } from './plan.js';
 
 initializeApp();
@@ -10,10 +11,15 @@ const db = getFirestore();
 const REGION = 'southamerica-west1';
 // Set with: firebase functions:secrets:set REVENUECAT_WEBHOOK_AUTH   (same value goes in RevenueCat > Webhooks > Authorization header)
 const webhookAuth = defineSecret('REVENUECAT_WEBHOOK_AUTH');
+// Cost and abuse caps: a flood of calls can never scale past these many copies.
+const LIMITS = { region: REGION, maxInstances: 10, timeoutSeconds: 30, memory: '256MiB' };
+// Flip to true (and register App Check in the Firebase console) so only the genuine app can call deleteAccount.
+const ENFORCE_APP_CHECK = false;
+const same = (a = '', b = '') => { const x = Buffer.from(a), y = Buffer.from(b); return x.length === y.length && timingSafeEqual(x, y); };
 
 // RevenueCat calls this on every purchase, renewal, cancellation and expiration. It is the ONLY thing that writes a paid plan.
-export const revenuecatWebhook = onRequest({ region: REGION, secrets: [webhookAuth] }, async (req, res) => {
-  if (req.method !== 'POST' || req.get('Authorization') !== webhookAuth.value()) { res.status(401).send('no'); return; }
+export const revenuecatWebhook = onRequest({ ...LIMITS, secrets: [webhookAuth] }, async (req, res) => {
+  if (req.method !== 'POST' || !same(req.get('Authorization') || '', webhookAuth.value())) { res.status(401).send('no'); return; }
   const r = planFromEvent(req.body?.event);
   if (!r) { res.status(200).send('ignored'); return; }
   const ref = db.doc(`families/${r.familyId}`);
@@ -28,9 +34,11 @@ export const revenuecatWebhook = onRequest({ region: REGION, secrets: [webhookAu
 });
 
 // Deletes the caller's account. The last person in a family takes the whole family (children, entries, invite) with them.
-export const deleteAccount = onCall({ region: REGION }, async (request) => {
+export const deleteAccount = onCall({ ...LIMITS, maxInstances: 5, enforceAppCheck: ENFORCE_APP_CHECK }, async (request) => {
   const uid = request.auth?.uid;
   if (!uid) throw new HttpsError('unauthenticated', 'Sign in first.');
+  // A stolen or left-over session must not be able to wipe an account: require a sign-in from the last 10 minutes.
+  if (Date.now() / 1000 - (request.auth.token.auth_time || 0) > 600) throw new HttpsError('failed-precondition', 'recent-login-required');
   const userRef = db.doc(`users/${uid}`);
   const fid = (await userRef.get()).data()?.familyId;
   if (fid) {

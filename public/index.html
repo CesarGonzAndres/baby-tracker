@@ -42,11 +42,19 @@
         <select id="fam-role"><option value="papa" data-i18n="rolePapa"></option><option value="mama" data-i18n="roleMama"></option></select></label>
       <button id="btn-create" class="primary" data-i18n="famCreate"></button>
       <p class="muted" data-i18n="famOr"></p>
-      <label class="field"><span data-i18n="famCodeLabel"></span><input id="fam-code" type="text" maxlength="12" autocapitalize="characters" autocomplete="off"></label>
+      <label class="field"><span data-i18n="famCodeLabel"></span><input id="fam-code" type="text" maxlength="10" autocapitalize="characters" autocomplete="off"></label>
       <button id="btn-join" class="ghost" data-i18n="famJoin"></button>
       <p id="fam-error" class="error"></p>
       <button id="btn-fam-logout" class="ghost" data-i18n="logout"></button>
     </div>
+  </div>
+
+  <div id="verify" class="screen hidden">
+    <div class="login-box"><div class="moon">✉</div><h1 data-i18n="verifyTitle"></h1><p data-i18n="verifyText"></p>
+      <button id="btn-verified" class="primary" data-i18n="verifyDone"></button>
+      <button id="btn-resend" class="ghost" data-i18n="verifyResend"></button>
+      <p id="verify-msg" class="muted"></p>
+      <button id="btn-verify-logout" class="ghost" data-i18n="logout"></button></div>
   </div>
 
   <div id="update-screen" class="screen hidden">

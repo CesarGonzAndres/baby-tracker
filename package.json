@@ -7,7 +7,8 @@
     "cap:sync": "cap sync",
     "android:debug": "cap sync android && cd android && ./gradlew assembleDebug",
     "android:release": "cap sync android && cd android && ./gradlew bundleRelease",
-    "test": "node tests/locales.test.mjs && (cd functions && node --test)"
+    "test": "node tests/locales.test.mjs && (cd functions && node --test)",
+    "load": "firebase emulators:exec --only firestore --project demo-load \"node tests/load.mjs 300\""
   },
   "dependencies": {
     "@capacitor-firebase/authentication": "^9.0.0",
