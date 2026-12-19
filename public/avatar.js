@@ -107,7 +107,7 @@ function styleC() {
 }
 
 // ---------- D: illustrated, soft shading ----------
-function styleD() {
+function styleD(boy = false) {
   const defs = `
     <radialGradient id="avD-skin" cx="45%" cy="40%" r="65%"><stop offset="0" stop-color="#fde3d3"/><stop offset=".75" stop-color="#f3c7ae"/><stop offset="1" stop-color="#e5ad92"/></radialGradient>
     <radialGradient id="avD-bg" cx="50%" cy="30%" r="75%"><stop offset="0" stop-color="#3d4880"/><stop offset="1" stop-color="#232b57"/></radialGradient>
@@ -115,13 +115,13 @@ function styleD() {
     <linearGradient id="avD-hair" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4a3025"/><stop offset="1" stop-color="#1f130e"/></linearGradient>`;
   const strand = 'fill="none" stroke="url(#avD-hair)" stroke-width="1.4" stroke-linecap="round"';
   return frame('style="fill:url(#avD-bg)"', `<g class="av-body">
-    <path d="M14 100 C18 84 34 80 50 80 C66 80 82 84 86 100 Z" fill="#f4a7b9"/>
+    <path d="M14 100 C18 84 34 80 50 80 C66 80 82 84 86 100 Z" fill="${boy ? '#7db4e6' : '#f4a7b9'}"/>
     <path d="M40 82 Q50 88 60 82" fill="none" stroke="#fff" stroke-width="2" opacity=".7"/>
     <circle cx="30" cy="92" r="1.6" fill="#fff" opacity=".7"/><circle cx="70" cy="94" r="1.6" fill="#fff" opacity=".7"/><circle cx="50" cy="96" r="1.6" fill="#fff" opacity=".7"/>
     <g class="av-head">
       <ellipse cx="24" cy="57" rx="6" ry="7" fill="url(#avD-skin)"/><ellipse cx="76" cy="57" rx="6" ry="7" fill="url(#avD-skin)"/>
-      <circle cx="23.5" cy="64" r="2" class="av-gold"/><circle cx="23" cy="63.4" r=".7" fill="#fff8d6"/>
-      <circle cx="76.5" cy="64" r="2" class="av-gold"/><circle cx="76" cy="63.4" r=".7" fill="#fff8d6"/>
+      ${boy ? '' : `      <circle cx="23.5" cy="64" r="2" class="av-gold"/><circle cx="23" cy="63.4" r=".7" fill="#fff8d6"/>
+      <circle cx="76.5" cy="64" r="2" class="av-gold"/><circle cx="76" cy="63.4" r=".7" fill="#fff8d6"/>`}
       <ellipse cx="50" cy="56" rx="27" ry="26.5" fill="url(#avD-skin)"/>
       <path fill="url(#avD-hair)" d="M21 61 C17 49 18 38 24 31 C22 25 27 20 32 21 C33 15 39 12 44 15 C47 9 54 9 57 13 C62 10 69 13 70 18 C76 19 81 25 78 32 C83 39 83 51 79 61 C77 53 75 48 72 45 L70.5 49 C68.5 45 66 42.5 63 41.5 L61.5 46.5 C59 42.5 56 40.5 53 40.5 L50 45 C48 41.5 45 40.5 42 41.5 L39.5 47 C37.5 43.5 34.5 43.5 31.5 45.5 L29.5 50 C27 48 25 51 24 55 Z"/>
       <path fill="none" stroke="#6b4636" stroke-width="1" stroke-linecap="round" opacity=".55" d="M52 17 Q40 21 29 34 M55 17 Q67 21 75 34 M51 20 Q47 30 43 40 M56 20 Q60 30 62 40 M47 15 Q35 17 25 29 M58 15 Q70 16 77 26"/>
@@ -134,14 +134,16 @@ function styleD() {
         <path d="M35 52.5 L33.5 51 M36.5 51.3 L35.6 49.6 M65 52.5 L66.5 51 M63.5 51.3 L64.4 49.6" stroke="${EYE}" stroke-width="1" stroke-linecap="round"/>
       </g>${closedEyes(56, 10, 5, 1.8)}
       <path d="M48 63.5 Q50 65 52 63.5" fill="none" stroke="#d99a80" stroke-width="1.4" stroke-linecap="round"/>
-      ${mouths(71, '#c66c6c', '#c5626a')}${paci('#f7dfe8', '#dfa9bf')}${bottle()}
+      ${mouths(71, '#c66c6c', '#c5626a')}${paci(boy ? '#dcecfa' : '#f7dfe8', boy ? '#9cc3e6' : '#dfa9bf')}${bottle()}
     </g></g>`, defs);
 }
 
 export const STYLES = { A: styleA, B: styleB, C: styleC, D: styleD };
+const boyD = () => styleD(true);
 
-export function renderAvatar(el, events, t, style = AVATAR_STYLE) {
-  if (el.dataset.style !== style) { el.innerHTML = STYLES[style](); el.dataset.style = style; }
+export function renderAvatar(el, events, t, style = AVATAR_STYLE, sex = 'girl') {
+  const key = style + (sex === 'boy' && style === 'D' ? 'b' : '');
+  if (el.dataset.style !== key) { el.innerHTML = key === 'Db' ? boyD() : STYLES[style](); el.dataset.style = key; }
   const s = avatarState(events);
   const cls = `avatar s-${s.state}${s.how ? ' ' + s.how : ''}${s.fresh ? ' fresh' : ''}`;
   if (el.className !== cls) el.className = cls;

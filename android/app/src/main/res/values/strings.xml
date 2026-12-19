@@ -1,0 +1,11 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Nidito</string>
+    <string name="title_activity_main">Nidito</string>
+    <string name="package_name">app.nidito</string>
+    <string name="custom_url_scheme">app.nidito</string>
+    <string name="w_sleep">Sueño / Sleep</string>
+    <string name="w_food">Comida / Food</string>
+    <string name="w_diaper">Pañal / Diaper</string>
+    <string name="widget_description">Último sueño, comida y pañal</string>
+</resources>

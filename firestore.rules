@@ -1,13 +1,134 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Only these Google accounts can read or write. Add/remove emails here.
-    function allowed() {
-      return request.auth != null && request.auth.token.email_verified == true
+    function signedIn() { return request.auth != null; }
+    function family(fid) { return get(/databases/$(database)/documents/families/$(fid)).data; }
+    function invite(code) { return get(/databases/$(database)/documents/invites/$(code)).data; }
+    function now() { return request.time.toMillis(); }
+
+    // Emergency switch: set config/app {readOnly: true} in the console to stop every write (reads and deletes keep working).
+    function frozen() {
+      return exists(/databases/$(database)/documents/config/app)
+        && get(/databases/$(database)/documents/config/app).data.get('readOnly', false) == true;
+    }
+    // Writes need an active plan: a running demo (trial), a paid plan not past its end date, or 'free' (set by hand for the founders).
+    // Reading and deleting always stay open, so nobody is ever locked out of their own data.
+    function planActive(fid) {
+      let f = family(fid);
+      return !frozen() && (f.plan == 'free'
+        || (f.plan == 'demo' && f.trialEndsAt > now())
+        || (f.plan in ['monthly', 'annual'] && f.get('planEndsAt', 0) > now()));
+    }
+    function isMember(fid) { return signedIn() && exists(/databases/$(database)/documents/families/$(fid)/members/$(request.auth.uid)); }
+    function str(d, k, max) { return !(k in d) || (d[k] is string && d[k].size() <= max); }
+
+    // Each user keeps a pointer to their family and the date they accepted the terms.
+    match /users/{uid} {
+      allow read: if signedIn() && request.auth.uid == uid;
+      allow write: if signedIn() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['familyId', 'consentAt'])
+        && str(request.resource.data, 'familyId', 40)
+        && (!('consentAt' in request.resource.data) || request.resource.data.consentAt is number);
+      allow delete: if signedIn() && request.auth.uid == uid;
+    }
+
+    // A family = one household's shared log. Members are documents in families/{fid}/members/{uid}.
+    match /families/{fid} {
+      // plan: 'demo' (7-day trial, nothing paid) | 'monthly' | 'annual' (+ planEndsAt) | 'free' | 'expired'.
+      // Clients can only start a demo of at most 8 days; every other plan value is written by the server (RevenueCat webhook / console).
+      allow create: if signedIn() && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.keys().hasOnly(['ownerUid', 'createdAt', 'plan', 'schemaVersion', 'trialEndsAt'])
+        && request.resource.data.plan == 'demo' && request.resource.data.trialEndsAt is number
+        && request.resource.data.trialEndsAt <= now() + 8 * 86400000;
+      allow read: if isMember(fid);
+      // Members may only change the invite code; owner, plan and dates are untouchable from a phone.
+      allow update: if isMember(fid)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['inviteCode', 'inviteExpiresAt'])
+        && str(request.resource.data, 'inviteCode', 12);
+      allow delete: if isMember(fid) && resource.data.ownerUid == request.auth.uid;
+
+      // Exactly two seats per family: 'papa' and 'mama'. A seat is a create-only document, so it can never be taken twice,
+      // and it can only be created together with the member document that claims it (no squatting someone else's family).
+      match /roles/{role} {
+        allow read: if isMember(fid);
+        allow create: if signedIn() && role in ['papa', 'mama'] && request.resource.data.keys().hasOnly(['uid'])
+          && request.resource.data.uid == request.auth.uid
+          && getAfter(/databases/$(database)/documents/families/$(fid)/members/$(request.auth.uid)).data.role == role;
+        allow delete: if signedIn() && resource.data.uid == request.auth.uid;
+      }
+      match /members/{uid} {
+        allow read: if isMember(fid);
+        // Join: as the owner of a brand-new family, or with a valid, unexpired invite code that belongs to this family.
+        // The member must also hold the seat for the role they claim (written in the same batch).
+        allow create: if signedIn() && request.auth.uid == uid
+          && request.resource.data.keys().hasOnly(['email', 'name', 'joinedAt', 'role', 'code'])
+          && str(request.resource.data, 'email', 120) && str(request.resource.data, 'name', 60)
+          && request.resource.data.role in ['papa', 'mama']
+          && getAfter(/databases/$(database)/documents/families/$(fid)/roles/$(request.resource.data.role)).data.uid == uid
+          && (getAfter(/databases/$(database)/documents/families/$(fid)).data.ownerUid == uid
+              || (invite(request.resource.data.code).familyId == fid
+                  && invite(request.resource.data.code).expiresAt > now()));
+        // Leave yourself, or the owner removes anyone.
+        allow delete: if signedIn() && (request.auth.uid == uid || family(fid).ownerUid == request.auth.uid);
+      }
+
+      // One or more children; each has its own events and settings. Every write is shape-checked so nobody can stuff
+      // arbitrary or oversized data into the database.
+      match /babies/{bid} {
+        allow read, delete: if isMember(fid);
+        allow create, update: if isMember(fid) && planActive(fid)
+          && request.resource.data.keys().hasOnly(['name', 'createdAt'])
+          && str(request.resource.data, 'name', 40);
+        match /events/{id} {
+          allow read, delete: if isMember(fid);
+          allow create, update: if isMember(fid) && planActive(fid) && validEvent(request.resource.data);
+        }
+        match /meta/{id} {
+          allow read, delete: if isMember(fid);
+          allow create, update: if isMember(fid) && planActive(fid) && validSettings(request.resource.data);
+        }
+      }
+    }
+
+    function validEvent(d) {
+      return d.keys().hasOnly(['type', 'start', 'end', 'side', 'ml', 'kind', 'by', 'mins', 'item'])
+        && d.type in ['sleep', 'nursing', 'bottle', 'pump', 'diaper', 'daily', 'screen']
+        && d.start is number
+        && (!('end' in d) || d.end == null || d.end is number)
+        && (!('ml' in d) || (d.ml is number && d.ml > 0 && d.ml <= 2000))
+        && (!('mins' in d) || (d.mins is number && d.mins > 0 && d.mins <= 1440))
+        && (!('side' in d) || d.side == null || d.side in ['L', 'R', 'both'])
+        && (!('kind' in d) || d.kind in ['pee', 'poo', 'both'])
+        && str(d, 'by', 60) && str(d, 'item', 60);
+    }
+    function validSettings(d) {
+      return d.keys().hasOnly(['babyName', 'birthDate', 'nightFrom', 'nightTo', 'dimNight', 'dailyItems', 'screenTime', 'sex'])
+        && str(d, 'babyName', 40) && str(d, 'birthDate', 10) && str(d, 'nightFrom', 5) && str(d, 'nightTo', 5)
+        && (!('dimNight' in d) || d.dimNight is bool) && (!('screenTime' in d) || d.screenTime is bool)
+        && (!('sex' in d) || d.sex in ['girl', 'boy'])
+        && (!('dailyItems' in d) || (d.dailyItems is list && d.dailyItems.size() <= 20));
+    }
+
+    // Invite codes: 10 characters, expire after a week. Anyone signed in can look one up by its exact code (no listing);
+    // only members create them.
+    match /invites/{code} {
+      allow get: if signedIn() && resource.data.expiresAt > now();
+      allow create: if signedIn() && code.size() == 10 && isMember(request.resource.data.familyId)
+        && request.resource.data.keys().hasOnly(['familyId', 'createdBy', 'role', 'expiresAt'])
+        && request.resource.data.expiresAt is number && request.resource.data.expiresAt <= now() + 8 * 86400000;
+      allow delete: if signedIn() && isMember(resource.data.familyId);
+    }
+
+    // Remote controls written from the console only: {minBuild: number, readOnly: bool}.
+    match /config/{d} { allow read: if signedIn(); }
+
+    // Legacy single-family data (v1). Kept only so the original two accounts can import it; delete this block (and the two
+    // collections) once the import is done.
+    function legacy() {
+      return signedIn() && request.auth.token.email_verified == true
         && request.auth.token.email.lower() in ['cesargonzandres@gmail.com', 'mayvelisgonzalez@gmail.com'];
     }
-    match /{document=**} {
-      allow read, write: if allowed();
-    }
+    match /events/{id} { allow read, write: if legacy(); }
+    match /meta/{id} { allow read, write: if legacy(); }
   }
 }

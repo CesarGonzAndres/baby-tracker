@@ -1,0 +1,9 @@
+{
+  "appId": "app.nidito",
+  "appName": "Nidito",
+  "webDir": "public",
+  "backgroundColor": "#0e1013",
+  "plugins": {
+    "FirebaseAuthentication": { "skipNativeAuth": true, "providers": ["google.com", "apple.com"] }
+  }
+}

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0e1013">
-  <title>Baby</title>
+  <title>Nidito</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
@@ -16,21 +16,65 @@
       <div class="moon">☾</div>
       <h1 data-i18n="appName"></h1>
       <p data-i18n="loginText"></p>
+      <label class="check consent"><input id="consent" type="checkbox"> <span><span data-i18n="consentText"></span> <a href="terms.html" data-i18n="termsLink"></a> · <a href="privacy.html" data-i18n="privacyLink"></a></span></label>
       <button id="btn-login" class="primary" data-i18n="loginBtn"></button>
+      <button id="btn-login-apple" class="ghost hidden" data-i18n="loginApple"></button>
+      <details class="email-login"><summary data-i18n="emailLogin"></summary>
+        <input id="login-email" type="email" autocomplete="email" data-i18n-ph="emailPh">
+        <input id="login-pass" type="password" autocomplete="current-password" data-i18n-ph="passPh">
+        <div class="inline"><button id="btn-email-in" class="ghost" data-i18n="emailLogin"></button><button id="btn-email-up" class="ghost" data-i18n="emailSignUp"></button></div>
+        <button id="btn-email-reset" class="linklike" data-i18n="emailReset"></button>
+      </details>
       <p id="login-error" class="error"></p>
       <div class="lang-switch">
-        <button data-lang="es">Español</button> · <button data-lang="en">English</button>
+        <button data-lang="es">Español</button> · <button data-lang="en">English</button> · <button data-lang="pt-BR">Português</button>
       </div>
     </div>
   </div>
 
+  <div id="family" class="screen hidden">
+    <div class="login-box">
+      <div class="moon">☾</div>
+      <h1 data-i18n="famTitle"></h1>
+      <p data-i18n="famText"></p>
+      <label class="field"><span data-i18n="babyName"></span><input id="fam-baby" type="text" maxlength="30"></label>
+      <label class="field"><span data-i18n="famRole"></span>
+        <select id="fam-role"><option value="papa" data-i18n="rolePapa"></option><option value="mama" data-i18n="roleMama"></option></select></label>
+      <button id="btn-create" class="primary" data-i18n="famCreate"></button>
+      <p class="muted" data-i18n="famOr"></p>
+      <label class="field"><span data-i18n="famCodeLabel"></span><input id="fam-code" type="text" maxlength="10" autocapitalize="characters" autocomplete="off"></label>
+      <button id="btn-join" class="ghost" data-i18n="famJoin"></button>
+      <p id="fam-error" class="error"></p>
+      <button id="btn-fam-logout" class="ghost" data-i18n="logout"></button>
+    </div>
+  </div>
+
+  <div id="verify" class="screen hidden">
+    <div class="login-box"><div class="moon">✉</div><h1 data-i18n="verifyTitle"></h1><p data-i18n="verifyText"></p>
+      <button id="btn-verified" class="primary" data-i18n="verifyDone"></button>
+      <button id="btn-resend" class="ghost" data-i18n="verifyResend"></button>
+      <p id="verify-msg" class="muted"></p>
+      <button id="btn-verify-logout" class="ghost" data-i18n="logout"></button></div>
+  </div>
+
+  <div id="update-screen" class="screen hidden">
+    <div class="login-box"><div class="moon">☾</div><h1 data-i18n="updateTitle"></h1><p data-i18n="updateText"></p></div>
+  </div>
+
   <div id="app" class="hidden">
     <header>
-      <div><div class="baby" id="baby-name"></div><div class="age" id="baby-age"></div></div>
+      <div>
+        <div class="baby-row"><span class="baby" id="baby-name"></span><select id="baby-select" class="hidden"></select><button id="btn-add-baby" class="plus" aria-label="+">+</button></div>
+        <div class="age" id="baby-age"></div></div>
       <div class="head-right"><div class="sync" id="sync">●</div><div id="avatar" class="avatar" role="img"></div></div>
     </header>
 
     <main id="view-home" class="view">
+      <section id="lock-banner" class="card lock hidden">
+        <h3>🔒 <span data-i18n="lockTitle"></span></h3>
+        <p id="lock-text" class="muted small"></p>
+        <button id="btn-plans" class="primary" data-i18n="lockBtn"></button>
+      </section>
       <section class="hero">
         <div class="hero-label" id="hero-label"></div>
         <div class="hero-time" id="hero-time">–</div>
@@ -66,6 +110,15 @@
             <span class="tile-sub" id="diaper-sub">–</span>
           </span>
           <span class="count" id="diaper-count"></span>
+        </button>
+        <button class="tile wide hidden" data-type="screen" id="tile-screen">
+          <span class="badge" id="screen-icon">📱</span>
+          <span class="tile-text">
+            <span class="tile-title" data-i18n="screen"></span>
+            <span class="tile-time" id="screen-time"></span>
+            <span class="tile-sub" id="screen-sub">–</span>
+          </span>
+          <span class="count" id="screen-count"></span>
         </button>
       </div>
       <section id="recent" class="card hidden">
@@ -105,6 +158,12 @@
       <label class="field"><span data-i18n="babyName"></span>
         <input id="set-name" type="text" maxlength="30">
       </label>
+      <label class="field"><span data-i18n="unitLabel"></span>
+        <select id="set-unit"><option value="ml">ml</option><option value="oz">oz</option></select>
+      </label>
+      <label class="field"><span data-i18n="sexLabel"></span>
+        <select id="set-sex"><option value="girl" data-i18n="sexGirl"></option><option value="boy" data-i18n="sexBoy"></option></select>
+      </label>
       <label class="field"><span data-i18n="birthDate"></span>
         <input id="set-birth" type="date">
       </label>
@@ -112,6 +171,8 @@
         <div class="two-cols"><label class="field"><span data-i18n="nightFrom"></span><input id="set-nfrom" type="time"></label>
         <label class="field"><span data-i18n="nightTo"></span><input id="set-nto" type="time"></label></div>
         <p class="muted small" data-i18n="nightHelp"></p></div>
+      <label class="check"><input id="set-screen" type="checkbox"> <span data-i18n="screenSetting"></span></label>
+      <p class="muted small" data-i18n="screenHelp"></p>
       <label class="check"><input id="set-dim" type="checkbox"> <span data-i18n="dimNight"></span></label>
       <div class="field"><span data-i18n="dailySettings"></span>
         <div id="daily-items"></div>
@@ -123,10 +184,25 @@
         <select id="set-lang">
           <option value="es">Español</option>
           <option value="en">English</option>
+          <option value="pt-BR">Português</option>
         </select>
       </label>
+      <div class="field"><span data-i18n="famSection"></span>
+        <div class="inline"><input id="fam-invite" type="text" readonly><button class="ghost" id="btn-invite-share" data-i18n="famShare"></button></div>
+        <p class="muted small" id="fam-members"></p>
+        <p class="muted small" id="fam-plan"></p>
+        <p class="muted small" data-i18n="famInviteHelp"></p>
+        <button class="ghost hidden" id="btn-import" data-i18n="famImport"></button>
+        <button class="ghost" id="btn-leave" data-i18n="famLeave"></button></div>
+      <div class="field"><span data-i18n="helpSection"></span>
+        <button class="ghost" id="btn-plans2" data-i18n="lockBtn"></button>
+        <button class="ghost" id="btn-export" data-i18n="exportCsv"></button>
+        <a class="ghost btn-link hidden" id="link-support" data-i18n="helpContact"></a>
+        <a class="ghost btn-link" id="link-manage" target="_blank" rel="noopener" data-i18n="payManage"></a>
+        <p class="muted small"><a href="terms.html" data-i18n="termsLink"></a> · <a href="privacy.html" data-i18n="privacyLink"></a></p></div>
       <p class="muted" id="who"></p>
       <button id="btn-logout" class="ghost" data-i18n="logout"></button>
+      <button id="btn-delete-account" class="danger" data-i18n="deleteAccount"></button>
       <p class="muted small" id="mode-note"></p>
     </main>
 

@@ -310,3 +310,20 @@ body.night nav button.active { background: #c58f3a22; }
 .feed-main b { display: none; }
 .feed-main small { font-size: 15px; color: var(--text); }
 body.night .badge { background: #ffffff14; box-shadow: inset 0 0 0 2px #ffffff1c; color: var(--text); }
+
+/* ---------- child switcher ---------- */
+.baby-row { display: flex; align-items: center; gap: 8px; }
+.plus { width: 26px; height: 26px; border-radius: 50%; background: #ffffff14; color: var(--muted); font-size: 18px; line-height: 1; padding: 0; }
+#baby-select { background: #ffffff12; color: inherit; border: 0; border-radius: 10px; padding: 4px 8px; font: inherit; font-weight: 650; font-size: 18px; max-width: 160px; }
+
+/* ---------- login extras, lock banner, links ---------- */
+.consent { text-align: left; font-size: 13px; color: var(--muted); margin: 14px 0; align-items: flex-start; }
+.consent a { color: inherit; text-decoration: underline; }
+.email-login { margin-top: 14px; text-align: left; }
+.email-login summary { cursor: pointer; color: var(--muted); text-align: center; }
+.email-login input { width: 100%; margin-top: 10px; }
+.linklike { background: none; color: var(--muted); text-decoration: underline; padding: 10px 0; }
+.lock { border: 1px solid #ffb86b55; }
+.btn-link { display: block; text-align: center; text-decoration: none; color: inherit; margin-top: 10px; }
+.plan-opt { display: flex; justify-content: space-between; align-items: center; width: 100%; padding: 14px 16px; border-radius: 16px; background: #ffffff12; margin: 8px 0; font-size: 16px; }
+.plan-opt b { font-size: 18px; } .plan-opt small { color: var(--muted); display: block; }

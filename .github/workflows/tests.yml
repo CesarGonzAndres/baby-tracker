@@ -1,0 +1,27 @@
+name: Tests
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read   # least privilege: these jobs only read the repo
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - run: npm ci
+      - name: Language files have the same keys
+        run: node tests/locales.test.mjs
+      - name: Plan webhook logic
+        run: cd functions && node --test
+      - name: Security rules (Firestore emulator)
+        run: npx --yes firebase-tools@14 emulators:exec --only firestore --project demo-bt "node tests/rules.test.mjs"
+      - name: App in the browser (local mode)
+        run: |
+          npx playwright install --with-deps chromium
+          node tests/e2e-local.mjs

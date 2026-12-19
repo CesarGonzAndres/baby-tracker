@@ -1,0 +1,27 @@
+name: iOS build
+# Compiles the iPhone app on a GitHub macOS machine (no Mac needed). Without Apple secrets it only checks that it builds
+# (simulator, unsigned). With them it should be extended to archive + upload to TestFlight; see docs/native-setup.md.
+on:
+  pull_request:
+    paths: ['public/**', 'ios/**', 'package.json', 'capacitor.config.json', '.github/workflows/ios.yml']
+  workflow_dispatch:
+permissions:
+  contents: read   # least privilege: these jobs only read the repo
+jobs:
+  build:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - uses: maxim-lobanov/setup-xcode@v1
+        with: { xcode-version: latest-stable } # Firebase iOS SDK 13 needs Swift tools 6.2 (Xcode 26)
+      - run: npm ci
+      - run: npx cap sync ios
+      - name: Firebase config (optional secret)
+        env: { GSI: '${{ secrets.GOOGLE_SERVICE_INFO_PLIST }}' }
+        run: if [ -n "$GSI" ]; then echo "$GSI" > ios/App/App/GoogleService-Info.plist; fi
+      - name: Build for simulator (unsigned)
+        run: |
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build

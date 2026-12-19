@@ -1,5 +1,9 @@
-import { t, setLang, getLang, applyStatic } from './i18n.js';
+import './monitor.js';
+import { t, setLang, setSex, getLang, applyStatic } from './i18n.js';
 import { createStore, isLocal } from './store.js';
+import { appConfig } from './app-config.js';
+import * as purchases from './purchases.js';
+import * as native from './native.js';
 import { summary, nightOf, nightOverlap } from './stats.js';
 import { renderAvatar } from './avatar.js';
 import { icon } from './icons.js';
@@ -7,7 +11,8 @@ const isNightNow = (settings) => nightOverlap(Date.now(), Date.now() + 60000, ni
 
 const $ = (s) => document.querySelector(s);
 const MIN = 60000, HOUR = 60 * MIN, DAY = 24 * HOUR;
-let store, events = [], settings = {}, unsub = null;
+let store, events = [], settings = {}, unsub = null, babies = [], older = [], planInfo = null;
+const loaded = () => [...events, ...older]; // live window + pages fetched from History
 
 // ---------- formatting ----------
 function dur(ms) {
@@ -23,6 +28,12 @@ const clock = (ts) => new Date(ts).toLocaleTimeString(getLang(), { hour: '2-digi
 const sideName = (s) => t(s === 'L' ? 'left' : 'right');
 const other = (s) => (s === 'L' ? 'R' : 'L');
 const startOfToday = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime(); };
+// Milk amounts are stored in ml; this device can show them in fluid ounces instead (a setting, like the language).
+const OZ = 29.5735;
+let unit = localStorage.getItem('unit') || (navigator.language === 'en-US' ? 'oz' : 'ml');
+const vnum = (ml) => (unit === 'oz' ? Math.round((ml / OZ) * 10) / 10 : Math.round(ml));
+const vol = (ml) => `${vnum(ml)} ${unit}`;
+const toMl = (v) => (unit === 'oz' ? Math.round(v * OZ) : Math.round(v));
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 // ---------- derived state ----------
@@ -95,6 +106,11 @@ let napTimer = null, napNotifiedFor = null;
 function scheduleNapAlert() {
   clearTimeout(napTimer);
   const n = nextNap();
+  if (native.isNative()) { // inside the app the reminder is a phone alarm, so it also rings with the app closed
+    if (!n || localStorage.getItem('notify') !== '1') native.cancelNap();
+    else native.scheduleNap(n.from, t('napAlertTitle', { n: settings.babyName || t('appName') }), t('napAlertBody', { b: clock(n.to) })).catch(() => {});
+    return;
+  }
   if (!n || localStorage.getItem('notify') !== '1' || window.Notification?.permission !== 'granted') return;
   const fire = async () => {
     if (napNotifiedFor === n.from) return; napNotifiedFor = n.from;
@@ -122,6 +138,7 @@ function setStrip(boxes) {
 function setIcon(sel, name) { const el = $(sel); if (el.dataset.i !== name) { el.dataset.i = name; el.innerHTML = icon(name, 34); } }
 function renderHome() {
   const now = Date.now();
+  renderLock();
   const sleepRun = running('sleep'), sleepLast = lastDone('sleep');
   if (sleepRun) {
     $('#hero-label').textContent = t('asleepFor');
@@ -171,11 +188,19 @@ function renderHome() {
   $('#diaper-time').textContent = d ? clock(d.start) : '';
   $('#diaper-sub').textContent = d ? `${ago(d.start)} · ${t(d.kind)}` : t('never');
 
+  $('#tile-screen').classList.toggle('hidden', !settings.screenTime);
+  if (settings.screenTime) {
+    const sc = ofType('screen')[0];
+    $('#screen-time').textContent = sc ? clock(sc.start) : '';
+    $('#screen-sub').textContent = sc ? t('screenToday', { m: mins(screenToday()) }) : t('never');
+    $('#screen-count').textContent = ofType('screen').filter((e) => e.start >= startOfToday()).length || '';
+  }
   for (const type of ['sleep', 'diaper']) $(`#${type}-count`).textContent = todayCount(type) || '';
   $('#food-count').textContent = todayCount('nursing') + todayCount('bottle') || '';
   $('#baby-name').textContent = settings.babyName || t('addName');
+  $('#baby-name').classList.toggle('hidden', babies.length > 1);
   $('#baby-age').textContent = ageLabel(ageDays());
-  renderAvatar($('#avatar'), events, t);
+  renderAvatar($('#avatar'), events, t, undefined, settings.sex);
   renderNap();
   renderDaily();
   renderRecent();
@@ -222,16 +247,19 @@ $('#daily-add').onclick = () => {
   if (!dailyItems().includes(v)) store.saveSettings({ dailyItems: [...dailyItems(), v] });
   $('#daily-new').value = '';
 };
+$('#set-screen').onchange = (e) => { store.saveSettings({ screenTime: e.target.checked }); };
 $('#set-dim').onchange = (e) => { store.saveSettings({ dimNight: e.target.checked }); };
 
 
 // ---------- history ----------
-const ICON = { daily: '✓', sleep: '☾', wake: '☀', nursing: '♡', pump: '💧', bottle: '🍼', diaper: '◌' };
-let filter = 'all';
+const ICON = { daily: '✓', sleep: '☾', wake: '☀', nursing: '♡', pump: '💧', bottle: '🍼', diaper: '◌', screen: '📱' };
+let filter = 'all', noMore = false;
 const FOOD = ['nursing', 'bottle', 'pump'];
 if (!['all', 'sleep', 'wake', 'food', 'diaper'].includes(filter)) filter = 'all';
-const types = () => ['sleep', 'nursing', 'pump', 'bottle', 'diaper'];
-const foodLabel = (e) => (e.type === 'nursing' ? `${t('nursing')} · ${e.end ? dur(e.end - e.start) : t('running')}` : `${t(e.type)} · ${e.ml} ml`);
+const types = () => ['sleep', 'nursing', 'pump', 'bottle', 'diaper', ...(settings.screenTime ? ['screen'] : [])];
+const mins = (m) => (m >= 60 ? `${Math.floor(m / 60)} h ${m % 60 ? (m % 60) + ' min' : ''}`.trim() : `${m} min`);
+const screenToday = () => ofType('screen').filter((e) => e.start >= startOfToday()).reduce((a, e) => a + (e.mins || 0), 0);
+const foodLabel = (e) => (e.type === 'nursing' ? `${t('nursing')} · ${e.end ? dur(e.end - e.start) : t('running')}` : `${t(e.type)} · ${vol(e.ml)}`);
 const sideLabel = (s) => (s === 'both' ? t('bothSides') : sideName(s));
 // Night sleep gets a moon, daytime sleep a cloud-sun (the plain sun is already "awake").
 function sleepIcon(e) {
@@ -242,8 +270,9 @@ function detail(e) {
   if (e.type === 'daily') return t('daily');
   if (e.type === 'sleep' || e.type === 'wake') return e.end ? dur(e.end - e.start) : `${t('running')} · ${dur(Date.now() - e.start)}`;
   if (e.type === 'nursing') return `${sideName(e.side)} · ${e.end ? dur(e.end - e.start) : t('running')}`;
-  if (e.type === 'pump') return `${e.ml} ml`;
-  if (e.type === 'bottle') return `${e.ml} ml`;
+  if (e.type === 'pump') return vol(e.ml);
+  if (e.type === 'bottle') return vol(e.ml);
+  if (e.type === 'screen') return mins(e.mins || 0);
   return t(e.kind);
 }
 function dayLabel(ts) {
@@ -254,26 +283,39 @@ function dayLabel(ts) {
 }
 function renderHistory() {
   const list = $('#history-list');
-  $('#filters').innerHTML = ['all', 'sleep', 'wake', 'food', 'diaper']
+  $('#filters').innerHTML = ['all', 'sleep', 'wake', 'food', 'diaper', ...(settings.screenTime ? ['screen'] : [])]
     .map((f) => `<button data-f="${f}" class="${f === filter ? 'on' : ''}">${f === 'all' ? t('all') : (f === 'food' ? '🍼' : ICON[f]) + ' ' + t(f)}</button>`).join('');
-  const all = [...events, ...wakeWindows()].sort((a, b) => b.start - a.start);
+  const all = [...loaded(), ...wakeWindows()].sort((a, b) => b.start - a.start);
   const shown = filter === 'all' ? all : all.filter((e) => (filter === 'food' ? FOOD.includes(e.type) : e.type === filter));
   if (!shown.length) { list.innerHTML = `<p class="muted">${t('empty')}</p>`; return; }
   let html = '', lastDay = '';
   for (const e of shown.slice(0, 300)) {
     const day = dayLabel(e.start);
     if (day !== lastDay) { html += `<h3>${esc(day)}</h3>`; lastDay = day; }
-    const time = clock(e.start) + (e.end && e.type !== 'bottle' && e.type !== 'pump' && e.type !== 'diaper' ? `–${clock(e.end)}` : '');
+    const time = clock(e.start) + (e.end && e.type !== 'bottle' && e.type !== 'pump' && e.type !== 'diaper' && e.type !== 'screen' ? `–${clock(e.end)}` : '');
     html += `<button class="row ${e.type === 'wake' ? 'wake' : ''}" data-id="${esc(e.id)}">
       <span class="row-icon">${e.type === 'sleep' ? sleepIcon(e) : ICON[e.type]}</span>
       <span class="row-main"><b>${esc(e.type === 'daily' ? e.item : t(e.type))}</b><small>${esc(detail(e))}${e.by ? ' · ' + esc(t('by', { n: e.by })) : ''}</small></span>
       <span class="row-time">${esc(time)}</span></button>`;
   }
-  list.innerHTML = html;
+  list.innerHTML = html + `<button class="ghost btn-link" id="btn-more">${t(noMore ? 'noMore' : 'loadMore')}</button>`;
 }
+$('#history-list').addEventListener('click', async (ev) => {
+  if (!ev.target.closest('#btn-more') || noMore) return;
+  const oldest = loaded().reduce((m, e) => Math.min(m, e.start), Date.now());
+  const more = await store.eventsBefore(oldest);
+  if (more.length < 100) noMore = true;
+  older = older.concat(more); renderHistory();
+});
 
+function pushWidget() {
+  if (!native.isNative()) return;
+  const sl = running('sleep') || lastDone('sleep');
+  const food = [ofType('nursing')[0], ofType('bottle')[0], ofType('pump')[0]].filter(Boolean).sort((x, y) => y.start - x.start)[0];
+  native.updateWidget({ name: settings.babyName || '', sleeping: !!running('sleep'), sleepAt: sl ? (running('sleep') ? sl.start : sl.end) : 0, food: food?.start || 0, diaper: ofType('diaper')[0]?.start || 0 });
+}
 function render() {
-  scheduleNapAlert(); renderHome();
+  scheduleNapAlert(); renderHome(); pushWidget();
   if (!$('#view-history').classList.contains('hidden')) renderHistory();
   if (!$('#view-summary').classList.contains('hidden')) renderSummary();
 }
@@ -301,16 +343,16 @@ function summaryRows(c, p) {
       [t('avgWake'), c.wake.count ? hm(c.wake.avgMs) : '–', delta(c.wake.avgMs, pv((x) => x.wake.avgMs))],
     ],
     bottle: [
-      [t('mlPerDay'), `${num(c.bottle.perDayMl, 0)} ml`, delta(c.bottle.perDayMl, pv((x) => x.bottle.perDayMl))],
-      [t('bottlesPerDay'), `${num(c.bottle.perDayCount)} · ${c.bottle.avgMl ? num(c.bottle.avgMl, 0) + ' ml' : '–'}`, delta(c.bottle.perDayCount, pv((x) => x.bottle.perDayCount))],
+      [t('mlPerDay'), vol(c.bottle.perDayMl), delta(c.bottle.perDayMl, pv((x) => x.bottle.perDayMl))],
+      [t('bottlesPerDay'), `${num(c.bottle.perDayCount)} · ${c.bottle.avgMl ? vol(c.bottle.avgMl) : '–'}`, delta(c.bottle.perDayCount, pv((x) => x.bottle.perDayCount))],
       [t('gapBetween'), hm(c.bottle.avgGapMs), ''],
     ],
     nursing: [
       [t('nursingPerDay'), `${num(c.nursing.perDayCount)} · ${hm(c.nursing.perDayMs)}`, delta(c.nursing.perDayCount, pv((x) => x.nursing.perDayCount))],
     ],
     pump: [
-      [t('pumpMlPerDay'), `${num(c.pump.perDayMl, 0)} ml`, delta(c.pump.perDayMl, pv((x) => x.pump.perDayMl))],
-      [t('pumpPerDay'), `${num(c.pump.perDayCount)} · ${c.pump.avgMl ? num(c.pump.avgMl, 0) + ' ml' : '–'}`, delta(c.pump.perDayCount, pv((x) => x.pump.perDayCount))],
+      [t('pumpMlPerDay'), vol(c.pump.perDayMl), delta(c.pump.perDayMl, pv((x) => x.pump.perDayMl))],
+      [t('pumpPerDay'), `${num(c.pump.perDayCount)} · ${c.pump.avgMl ? vol(c.pump.avgMl) : '–'}`, delta(c.pump.perDayCount, pv((x) => x.pump.perDayCount))],
     ],
     diaper: [
       [t('diapersPerDay'), num(c.diaper.perDay), delta(c.diaper.perDay, pv((x) => x.diaper.perDay))],
@@ -352,10 +394,10 @@ function insights(cur, prev, series) {
   // bottle
   if (cur.bottle.count >= 3) {
     const c = comp ? chg(cur.bottle.perDayMl, prev.bottle.perDayMl) : null;
-    out.push(['🍼', t('inBottle', { ml: num(cur.bottle.perDayMl, 0), n: num(cur.bottle.perDayCount), avg: num(cur.bottle.avgMl, 0) }) + (c != null && Math.abs(c) >= 0.1 ? ' ' + t(c > 0 ? 'inBottleUp' : 'inBottleDown', { p: pct(c) }) : '')]);
+    out.push(['🍼', t('inBottle', { ml: vol(cur.bottle.perDayMl), n: num(cur.bottle.perDayCount), avg: vol(cur.bottle.avgMl) }) + (c != null && Math.abs(c) >= 0.1 ? ' ' + t(c > 0 ? 'inBottleUp' : 'inBottleDown', { p: pct(c) }) : '')]);
     if (cur.bottle.avgGapMs) out.push(['', t('inGap', { t: hm(cur.bottle.avgGapMs) })]);
   }
-  if (cur.pump.count >= 2) out.push(['💧', t('inPump', { ml: num(cur.pump.perDayMl, 0), n: num(cur.pump.perDayCount), avg: num(cur.pump.avgMl, 0) })]);
+  if (cur.pump.count >= 2) out.push(['💧', t('inPump', { ml: vol(cur.pump.perDayMl), n: num(cur.pump.perDayCount), avg: vol(cur.pump.avgMl) })]);
   // diapers
   if (cur.diaper.count >= 3) {
     out.push(['◌', t('inDiaper', { n: num(cur.diaper.perDay), pee: num(cur.diaper.peePerDay), poo: num(cur.diaper.pooPerDay) })]);
@@ -423,11 +465,19 @@ function renderSummary() {
   const insCard = ins.length ? `<section class="card ins"><h3>✨ ${t('insTitle')}</h3>${ins.map(([i, x]) => `<p>${i ? `<span>${i}</span>` : ''}${esc(x)}</p>`).join('')}</section>` : '';
   body.innerHTML = note + rhythmCard() + insCard
     + card('☾', t('sleep'), rows.sleep, series ? `<p class="chart-t">${t('nightByDay')}</p>${nightBars(series)}` : '')
-    + card('🍼', t('bottle'), rows.bottle, series ? `<p class="chart-t">${t('mlByDay')}</p>${bars(series, 'ml', (v) => v || '')}` : '')
+    + card('🍼', t('bottle'), rows.bottle, series ? `<p class="chart-t">${t('mlByDay', { u: unit })}</p>${bars(series, 'ml', (v) => (v ? vnum(v) : ''))}` : '')
     + (rows.nursing ? card('♡', t('nursing'), rows.nursing) : '')
     + (rows.pump ? card('💧', t('pump'), rows.pump) : '')
     + card('◌', t('diaper'), rows.diaper)
+    + screenCard()
     + `<p class="muted small center">${t('notMedical')}</p>`;
+}
+function screenCard() {
+  if (!settings.screenTime) return '';
+  const days = period === 'week' ? 7 : 1, from = startOfToday() - (days - 1) * DAY;
+  const total = ofType('screen').filter((e) => e.start >= from).reduce((a, e) => a + (e.mins || 0), 0);
+  const label = period === 'week' ? t('screenAvg', { m: '' }).replace(/[:\s]*$/, '') : t('screenToday', { m: '' }).trim();
+  return `<section class="card"><h3>📱 ${esc(t('screen'))}</h3><div class="stat"><span>${esc(label)}</span><b>${esc(mins(Math.round(total / days)))}</b><small></small></div></section>`;
 }
 function summaryText() {
   const { cur, prev } = summary(events, period, Date.now(), nightOf(settings));
@@ -450,6 +500,7 @@ $('#period').onclick = (ev) => { const b = ev.target.closest('[data-p]'); if (b)
 $('#btn-share').onclick = async () => {
   const text = summaryText(); if (!text) return toast(t('summaryEmpty'));
   try {
+    if (await native.shareText(text, t('summary'))) return;
     if (navigator.share) await navigator.share({ title: t('summary'), text });
     else { await navigator.clipboard.writeText(text); toast(t('copied')); }
   } catch (e) { if (e.name !== 'AbortError') { try { await navigator.clipboard.writeText(text); toast(t('copied')); } catch { toast(t('shareFailed')); } } }
@@ -495,18 +546,19 @@ function toast(msg, undo) {
   if (undo) el.querySelector('#undo').onclick = () => { el.classList.add('hidden'); undo(); toast(t('undone')); };
   clearTimeout(toast._t); toast._t = setTimeout(() => el.classList.add('hidden'), undo ? 6000 : 1800);
 }
-const vibrate = () => navigator.vibrate?.(15);
+const vibrate = () => native.haptic();
 // Runs a change, then offers to undo it. `fn` returns an undo function.
 async function act(fn, msg = t('saved')) {
+  if (isLocked()) { toast(t('lockedToast')); openPaywall(); return; }
   try { const undo = await fn(); vibrate(); toast(msg, typeof undo === 'function' ? undo : null); }
   catch (e) { console.error(e); toast(e.message || 'Error'); }
 }
 const addU = async (ev) => { const id = await store.add(ev); return () => store.remove(id); };
 const updU = async (e, patch) => {
   const before = Object.fromEntries(Object.keys(patch).map((k) => [k, e[k] ?? null]));
-  await store.update(e.id, patch); return () => store.update(e.id, before);
+  await store.update(e.id, patch); older = older.map((x) => (x.id === e.id ? { ...x, ...patch } : x)); return () => store.update(e.id, before);
 };
-const delU = async (e) => { const { id, ...rest } = e; await store.remove(id); return () => store.add(rest); };
+const delU = async (e) => { const { id, ...rest } = e; await store.remove(id); older = older.filter((x) => x.id !== id); return () => store.add(rest); };
 window.addEventListener('store-error', (ev) => toast(ev.detail?.code === 'permission-denied' ? t('notAllowed') : (ev.detail?.message || 'Error')));
 
 // ---------- tile actions ----------
@@ -554,17 +606,18 @@ function nursingRunning(r) {
   });
 }
 const mlBody = (type, opts, max, sideChoice) => {
+  if (unit === 'oz') opts = (type === 'pump' ? [1, 2, 3, 4, 5] : [1, 2, 3, 4, 5, 6]).map((o) => Math.round(o * OZ)); // whole-ounce shortcuts
   const last = ofType(type)[0];
   const lastMl = last?.ml;
   const html = `${sideChoice ? `<div class="choice three" id="pside">${['L', 'R', 'both'].map((k) => `<button data-s="${k}" class="${k === (last?.side || 'both') ? 'on' : ''}">${sideLabel(k)}</button>`).join('')}</div>` : ''}
-    <div class="choice three">${opts.map((v) => `<button data-ml="${v}" class="${v === lastMl ? 'suggest' : ''}">${v} ml</button>`).join('')}</div>
-    <div class="inline"><input id="mlc" type="number" inputmode="numeric" min="1" max="${max}" placeholder="ml" value="${lastMl && !opts.includes(lastMl) ? lastMl : ''}"><button class="primary" id="mls">${t('save')}</button></div>`;
+    <div class="choice three">${opts.map((v) => `<button data-ml="${v}" class="${v === lastMl ? 'suggest' : ''}">${vol(v)}</button>`).join('')}</div>
+    <div class="inline"><input id="mlc" type="number" inputmode="decimal" step="${unit === 'oz' ? '0.5' : '1'}" min="0.5" max="${vnum(max)}" placeholder="${unit}" value="${lastMl && !opts.includes(lastMl) ? vnum(lastMl) : ''}"><button class="primary" id="mls">${t('save')}</button></div>`;
   const bind = (s) => {
     let side = last?.side || 'both';
     s.querySelectorAll('[data-s]').forEach((b) => b.onclick = () => { side = b.dataset.s; s.querySelectorAll('[data-s]').forEach((x) => x.classList.toggle('on', x === b)); });
     const save = (ml) => { if (!(ml > 0)) return; closeSheet(); act(() => addU({ type, ml, ...(sideChoice ? { side } : {}), start: Date.now(), end: Date.now() })); };
     s.querySelectorAll('[data-ml]').forEach((b) => b.onclick = () => save(+b.dataset.ml));
-    s.querySelector('#mls').onclick = () => save(+s.querySelector('#mlc').value);
+    s.querySelector('#mls').onclick = () => save(toMl(+s.querySelector('#mlc').value));
   };
   return { html, bind };
 };
@@ -594,9 +647,9 @@ function onFood(tab) {
   const body = foodBody(tab);
   const lastMl = [ofType('bottle')[0], ofType('pump')[0]].filter(Boolean).sort((x, y) => y.start - x.start)[0];
   openSheet(`<h3>${t('food')}</h3>
-    ${lastMl ? `<button class="repeat" id="repeat">↻ ${t('repeatLast', { x: `${t(lastMl.type)} ${lastMl.ml} ml` })}</button>` : ''}
+    ${lastMl ? `<button class="repeat" id="repeat">↻ ${t('repeatLast', { x: `${t(lastMl.type)} ${vol(lastMl.ml)}` })}</button>` : ''}
     ${tabs.length > 1 ? `<div class="choice three" id="ftabs">${tabs.map((k) => `<button data-tab="${k}" class="${k === tab ? 'on' : ''}">${t(k)}</button>`).join('')}</div>` : ''}
-    <p class="muted center small">${t(tab === 'nursing' ? 'foodHintBreast' : tab === 'bottle' ? 'foodHintFormula' : 'foodHintPump')}</p>
+    <p class="muted center small">${t(tab === 'nursing' ? 'foodHintBreast' : tab === 'bottle' ? 'foodHintFormula' : 'foodHintPump', { u: unit })}</p>
     ${body.html}`, (s) => {
     s.querySelectorAll('[data-tab]').forEach((b) => b.onclick = () => onFood(b.dataset.tab));
     s.querySelector('#repeat')?.addEventListener('click', () => { closeSheet(); act(() => addU({ type: lastMl.type, ml: lastMl.ml, start: Date.now(), end: Date.now() })); });
@@ -613,7 +666,17 @@ function onDiaper() {
   });
 }
 
-const TAP = { sleep: onSleep, food: onFood, diaper: onDiaper };
+function onScreen() {
+  const opts = [15, 30, 45, 60, 90, 120];
+  openSheet(`<h3>📱 ${t('screen')}</h3><p class="muted center small">${t('screenToday', { m: mins(screenToday()) })}</p>
+    <div class="choice three">${opts.map((v) => `<button data-m="${v}">${mins(v)}</button>`).join('')}</div>
+    <div class="inline"><input id="scm" type="number" inputmode="numeric" min="1" max="600" placeholder="${t('screenMins')}"><button class="primary" id="scs">${t('save')}</button></div>`, (s) => {
+    const save = (m) => { if (!(m > 0)) return; closeSheet(); act(() => addU({ type: 'screen', mins: m, start: Date.now(), end: Date.now() })); };
+    s.querySelectorAll('[data-m]').forEach((b) => b.onclick = () => save(+b.dataset.m));
+    s.querySelector('#scs').onclick = () => save(+s.querySelector('#scm').value);
+  });
+}
+const TAP = { sleep: onSleep, food: onFood, diaper: onDiaper, screen: onScreen };
 document.querySelectorAll('.tile').forEach((el) => el.onclick = () => TAP[el.dataset.type]());
 
 // ---------- edit / add ----------
@@ -627,7 +690,8 @@ function openEditor(e) {
     <label class="field">${t('start')}<input id="es" type="datetime-local" value="${toLocalInput(e.start)}"></label>
     ${hasEnd ? `<label class="field">${t('end')}<input id="ee" type="datetime-local" value="${e.end ? toLocalInput(e.end) : ''}"></label>` : ''}
     ${e.type === 'nursing' ? `<label class="field">${t('side')}<select id="eside"><option value="L">${t('left')}</option><option value="R">${t('right')}</option></select></label>` : ''}
-    ${e.type === 'bottle' || e.type === 'pump' ? `<label class="field">${t('amount')}<input id="eml" type="number" inputmode="numeric" min="1" value="${e.ml || ''}"></label>` : ''}
+    ${e.type === 'bottle' || e.type === 'pump' ? `<label class="field">${t('amount', { u: unit })}<input id="eml" type="number" inputmode="decimal" step="${unit === 'oz' ? '0.5' : '1'}" min="0.5" value="${e.ml ? vnum(e.ml) : ''}"></label>` : ''}
+    ${e.type === 'screen' ? `<label class="field">${t('screenMins')}<input id="emin" type="number" inputmode="numeric" min="1" value="${e.mins || ''}"></label>` : ''}
     ${e.type === 'diaper' ? `<label class="field">${t('kind')}<select id="ekind">${['pee', 'poo', 'both'].map((k) => `<option value="${k}">${t(k)}</option>`).join('')}</select></label>` : ''}
     <p class="error" id="eerr"></p>
     <div class="sheet-actions">
@@ -647,7 +711,8 @@ function openEditor(e) {
         if (out.end != null && out.end <= start) { s.querySelector('#eerr').textContent = t('endBeforeStart'); return; }
       } else out.end = start;
       if (e.type === 'nursing') out.side = s.querySelector('#eside').value;
-      if (e.type === 'bottle' || e.type === 'pump') { out.ml = +s.querySelector('#eml').value; if (!(out.ml > 0)) return; }
+      if (e.type === 'bottle' || e.type === 'pump') { out.ml = toMl(+s.querySelector('#eml').value); if (!(out.ml > 0)) return; }
+      if (e.type === 'screen') { out.mins = +s.querySelector('#emin').value; if (!(out.mins > 0)) return; }
       if (e.type === 'diaper') out.kind = s.querySelector('#ekind').value;
       closeSheet();
       act(() => (isNew ? addU(out) : updU(e, out)));
@@ -658,7 +723,7 @@ function openEditor(e) {
 $('#history-list').onclick = (ev) => {
   const row = ev.target.closest('.row'); if (!row) return;
   const id = row.dataset.id.startsWith('wake-') ? row.dataset.id.slice(5) : row.dataset.id;
-  const e = events.find((x) => x.id === id); if (e) openEditor(e);
+  const e = loaded().find((x) => x.id === id); if (e) openEditor(e);
 };
 $('#filters').onclick = (ev) => { const b = ev.target.closest('[data-f]'); if (b) { filter = b.dataset.f; renderHistory(); } };
 $('#btn-add').onclick = () => {
@@ -670,6 +735,7 @@ $('#btn-add').onclick = () => {
       if (type === 'pump') { draft.ml = ofType('pump')[0]?.ml || 90; }
       if (type === 'bottle') draft.ml = ofType('bottle')[0]?.ml || 90;
       if (type === 'diaper') draft.kind = 'pee';
+      if (type === 'screen') draft.mins = 30;
       openEditor(draft);
     });
   });
@@ -690,24 +756,50 @@ $('#baby-name').onclick = () => { document.querySelector('nav [data-view=setting
 $('#set-name').onchange = (e) => store.saveSettings({ babyName: e.target.value.trim() });
 $('#set-nfrom').onchange = (e) => store.saveSettings({ nightFrom: e.target.value || '19:00' });
 $('#set-nto').onchange = (e) => store.saveSettings({ nightTo: e.target.value || '07:00' });
+$('#set-unit').onchange = (e) => { unit = e.target.value; localStorage.setItem('unit', unit); render(); renderSettings(); };
+$('#set-sex').onchange = (e) => store.saveSettings({ sex: e.target.value });
 $('#set-birth').onchange = (e) => store.saveSettings({ birthDate: e.target.value });
 $('#set-notify').onchange = async (e) => {
   if (e.target.checked) {
-    const p = 'Notification' in window ? await Notification.requestPermission() : 'denied';
+    const p = native.isNative() ? ((await native.askNotifyPermission()) ? 'granted' : 'denied') : 'Notification' in window ? await Notification.requestPermission() : 'denied';
     if (p !== 'granted') { e.target.checked = false; toast(t('notifyDenied')); return; }
     localStorage.setItem('notify', '1');
   } else localStorage.removeItem('notify');
   scheduleNapAlert(); renderSettings();
 };
 $('#btn-logout').onclick = () => store.logout();
-$('#btn-login').onclick = () => store.login().catch((e) => { $('#login-error').textContent = e.message; });
+if (window.Capacitor?.getPlatform?.() === 'ios') $('#btn-login-apple').classList.remove('hidden'); // only inside the iPhone app
+$('#btn-login-apple').onclick = () => store.loginApple().catch((e) => { $('#login-error').textContent = e.message; });
+const loginGuard = (fn) => async () => {
+  $('#login-error').textContent = '';
+  if (!$('#consent').checked) { $('#login-error').textContent = t('needConsent'); return; }
+  localStorage.setItem('consentPending', String(Date.now()));
+  try { await fn(); } catch (e) { $('#login-error').textContent = e.message; }
+};
+$('#btn-login').onclick = loginGuard(() => store.login());
+$('#btn-login-apple').onclick = loginGuard(() => store.loginApple());
+const emailArgs = () => { const e = $('#login-email').value.trim(), p = $('#login-pass').value; if (!e || !p) throw new Error(t('needEmail')); return [e, p]; };
+$('#btn-email-in').onclick = loginGuard(() => store.loginEmail(...emailArgs()));
+$('#btn-email-up').onclick = loginGuard(() => store.signUpEmail(...emailArgs()));
+$('#btn-verified').onclick = async () => {
+  try { const u = await store.refreshUser(); if (u.verified) location.reload(); else $('#verify-msg').textContent = t('verifyNot'); } catch (e) { $('#verify-msg').textContent = e.message; }
+};
+$('#btn-resend').onclick = async () => { try { await store.resendVerification(); $('#verify-msg').textContent = t('verifySent'); } catch (e) { $('#verify-msg').textContent = e.message; } };
+$('#btn-verify-logout').onclick = () => store.logout();
+$('#btn-email-reset').onclick = async () => {
+  const e = $('#login-email').value.trim(); if (!e) { $('#login-error').textContent = t('needEmail'); return; }
+  try { await store.resetPassword(e); $('#login-error').textContent = t('resetSent'); } catch (err) { $('#login-error').textContent = err.message; }
+};
 
 function renderSettings() {
   $('#set-lang').value = getLang();
   $('#set-name').value = settings.babyName || '';
-  $('#set-name').placeholder = t('appName');
+  $('#set-name').placeholder = t('babyName');
   $('#set-birth').value = settings.birthDate || '';
+  $('#set-unit').value = unit;
+  $('#set-sex').value = settings.sex === 'boy' ? 'boy' : 'girl';
   $('#set-dim').checked = settings.dimNight !== false;
+  $('#set-screen').checked = !!settings.screenTime;
   renderDailyItems();
   $('#set-nfrom').value = settings.nightFrom || '19:00';
   $('#set-nto').value = settings.nightTo || '07:00';
@@ -718,21 +810,169 @@ function renderSettings() {
   $('#btn-logout').classList.toggle('hidden', isLocal);
 }
 
+// ---------- family ----------
+// A shared link (?join=CODE) is remembered until the person is signed in and has no family yet.
+const urlJoin = new URLSearchParams(location.search).get('join');
+if (urlJoin) { localStorage.setItem('joinCode', urlJoin.toUpperCase()); history.replaceState(null, '', location.pathname); }
+
+function showFamilyScreen() {
+  $('#app').classList.add('hidden'); $('#login').classList.add('hidden'); $('#family').classList.remove('hidden');
+  $('#fam-code').value = localStorage.getItem('joinCode') || '';
+  $('#fam-error').textContent = '';
+}
+const famBusy = async (fn) => {
+  $('#fam-error').textContent = '';
+  try { await fn(); localStorage.removeItem('joinCode'); startApp(); }
+  catch (e) { console.error(e); $('#fam-error').textContent = e.code === 'invalid-code' ? t('badCode') : e.code === 'family-full' ? t('famFull') : e.message; }
+};
+$('#btn-create').onclick = () => famBusy(() => store.createFamily($('#fam-baby').value.trim(), $('#fam-role').value));
+$('#btn-join').onclick = () => famBusy(() => store.joinFamily($('#fam-code').value));
+$('#btn-fam-logout').onclick = () => store.logout();
+
+function renderFamilyPlan() {
+  const pl = planInfo; if (!pl) return;
+  const days = pl.trialEndsAt ? Math.max(0, Math.ceil((pl.trialEndsAt - Date.now()) / 864e5)) : 0;
+  $('#fam-plan').textContent = t('planLabel', { p: t('plan_' + pl.plan) }) + (pl.plan === 'demo' ? ' · ' + t('planDays', { n: days }) : '');
+}
+async function renderFamily() {
+  if (isLocal) { $('#fam-invite').value = ''; return; }
+  try {
+    $('#fam-invite').value = await store.inviteCode();
+    $('#fam-members').textContent = (await store.members()).map((m) => `${t(m.role === 'mama' ? 'roleMama' : 'rolePapa')}: ${m.name}`).join(' · ');
+    // Looking for the old v1 data costs a read, so check once per device and remember a "nothing there" answer.
+    let legacy = false;
+    if (localStorage.getItem('imported') !== '1' && localStorage.getItem('noLegacy') !== '1') { legacy = await store.hasLegacy(); if (!legacy) localStorage.setItem('noLegacy', '1'); }
+    $('#btn-import').classList.toggle('hidden', !legacy);
+  } catch (e) { console.error(e); }
+}
+$('#btn-invite-share').onclick = async () => {
+  const code = $('#fam-invite').value; if (!code) return;
+  const text = t('inviteText', { c: code, u: location.origin + location.pathname + '?join=' + code });
+  if (await native.shareText(text, t('famShare'))) return;
+  if (navigator.share) { try { await navigator.share({ text }); } catch {} }
+  else { await navigator.clipboard?.writeText(text); toast(t('inviteCopied')); }
+};
+$('#btn-import').onclick = async () => { await store.importLegacy(); localStorage.setItem('imported', '1'); $('#btn-import').classList.add('hidden'); toast(t('famImported')); };
+$('#btn-leave').onclick = async () => { if (confirm(t('famLeaveAsk'))) { await store.leaveFamily(); location.reload(); } };
+$('#btn-delete-account').onclick = async () => {
+  if (!confirm(t('deleteAsk'))) return;
+  try { await store.deleteAccount(); location.reload(); } catch (e) { console.error(e); toast(e.message); }
+};
+
+// ---------- plan, lock and paywall ----------
+// Writes need an active plan (rules enforce it too). Locked = read-only: view, export and delete stay possible.
+const planActive = (p) => !!p && (p.plan === 'free' || (p.plan === 'demo' && p.trialEndsAt > Date.now()) || (['monthly', 'annual'].includes(p.plan) && (p.planEndsAt || 0) > Date.now()));
+let maintenance = false; // config/app.readOnly: emergency stop for every write
+const isLocked = () => !isLocal && (maintenance || (!!planInfo && !planActive(planInfo)));
+function renderLock() {
+  const locked = isLocked();
+  $('#lock-banner').classList.toggle('hidden', !locked);
+  if (locked) $('#lock-text').textContent = t(maintenance ? 'lockMaint' : planInfo.plan === 'demo' ? 'lockDemoEnded' : 'lockPlanEnded');
+  $('#btn-plans').classList.toggle('hidden', maintenance);
+}
+const storeName = () => (purchases.platform() === 'ios' ? t('storeApple') : t('storeGoogle'));
+async function openPaywall() {
+  const manage = appConfig.storeLinks[purchases.platform() === 'ios' ? 'ios' : 'android'];
+  const legal = `<p class="muted small center"><a href="terms.html">${t('termsLink')}</a> · <a href="privacy.html">${t('privacyLink')}</a></p>`;
+  if (!purchases.canBuy()) {
+    openSheet(`<h3>${t('payTitle')}</h3><p class="muted center">${t('payWebOnly')}</p>${legal}`, () => {});
+    return;
+  }
+  openSheet(`<h3>${t('payTitle')}</h3><p class="muted center small">${t('payTrial')}</p><div id="pay-opts"><p class="muted center">…</p></div>
+    <p class="muted center small">${t('payRenew', { s: storeName() })}</p>
+    <div class="sheet-actions"><button class="ghost" id="pay-restore">${t('payRestore')}</button><a class="ghost btn-link" href="${manage}" target="_blank" rel="noopener">${t('payManage')}</a></div>${legal}`, async (sh) => {
+    sh.querySelector('#pay-restore').onclick = async () => { try { await purchases.restore(); toast(t('payThanks')); } catch (e) { toast(t('payFail')); } };
+    let pk = [];
+    try { await purchases.setup(store.familyId()); pk = await purchases.packages(); } catch (e) { console.error(e); }
+    const box = sh.querySelector('#pay-opts');
+    if (!pk.length) { box.innerHTML = `<p class="muted center">${t('payNone')}</p>`; return; }
+    pk.sort((a, b) => (a.kind === 'annual') - (b.kind === 'annual'));
+    box.innerHTML = pk.map((p, i) => `<button class="plan-opt" data-i="${i}"><span>${t(p.kind === 'annual' ? 'payAnnual' : 'payMonthly')}${p.kind === 'annual' ? `<small>${t('paySave')}</small>` : ''}</span><b>${esc(p.price)} <small>${t(p.kind === 'annual' ? 'payPerYear' : 'payPerMonth')}</small></b></button>`).join('')
+      + `<p class="muted center small">${t('payBuy')}</p>`;
+    box.querySelectorAll('[data-i]').forEach((b) => b.onclick = async () => {
+      try { if (await purchases.buy(pk[+b.dataset.i])) { closeSheet(); toast(t('payThanks')); } } catch (e) { console.error(e); toast(t('payFail')); }
+    });
+  });
+}
+$('#btn-plans').onclick = openPaywall; $('#btn-plans2').onclick = openPaywall;
+
+// ---------- export, help, updates ----------
+// A leading = + - @ would run as a formula when the file is opened in a spreadsheet, so neutralise it.
+const csvCell = (v) => { let x = String(v ?? ''); if (/^[=+\-@\t\r]/.test(x)) x = "'" + x; return `"${x.replace(/"/g, '""')}"`; };
+$('#btn-export').onclick = async () => {
+  const all = await store.allEvents();
+  const kids = Object.fromEntries(babies.map((b) => [b.id, b.name]));
+  const rows = [['date', 'time', 'type', 'end', 'minutes', 'ml', 'side', 'kind', 'by', 'child']];
+  for (const e of all.slice().reverse()) {
+    const d = new Date(e.start), pad = (n) => String(n).padStart(2, '0');
+    rows.push([`${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`, `${pad(d.getHours())}:${pad(d.getMinutes())}`, e.type, e.end && e.end !== e.start ? new Date(e.end).toISOString() : '', e.type === 'screen' ? e.mins : e.end && e.end !== e.start ? Math.round((e.end - e.start) / 60000) : '', e.ml ?? '', e.side ?? '', e.kind ?? '', e.by ?? '', kids[store.babyId] || settings.babyName || '']);
+  }
+  const csv = rows.map((r) => r.map(csvCell).join(',')).join('\n');
+  if (await native.shareText(csv, 'nidito.csv')) return; // the app has no download folder: hand the text to the share sheet
+  const file = new File([csv], 'nidito.csv', { type: 'text/csv' });
+  if (navigator.canShare?.({ files: [file] })) { try { await navigator.share({ files: [file] }); return; } catch (e) { if (e.name === 'AbortError') return; } }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = 'nidito.csv'; a.click(); toast(t('exportDone'));
+};
+if (appConfig.supportEmail) { const a = $('#link-support'); a.href = 'mailto:' + appConfig.supportEmail; a.classList.remove('hidden'); }
+$('#link-manage').href = appConfig.storeLinks[purchases.platform() === 'ios' ? 'ios' : 'android'];
+// Old builds of the store app can be told to update (config/app.minBuild in Firestore, written from the console).
+async function checkMinBuild() {
+  if (isLocal) return;
+  const c = await store.controls();
+  maintenance = c.readOnly === true; renderLock();
+  if (appConfig.appBuild && (c.minBuild || 0) > appConfig.appBuild) { $('#app').classList.add('hidden'); $('#family').classList.add('hidden'); $('#update-screen').classList.remove('hidden'); }
+}
+
+let unsubSet = null, unsubBabies = null, unsubPlan = null;
+function openBaby() { older = []; noMore = false; // (re)load everything for the selected child: Home, History and Resumen all read from these two streams
+  unsubSet?.(); unsub?.(); events = []; settings = {};
+  unsubSet = store.subscribeSettings((s) => { const was = settings.sex; settings = s; setSex(s.sex); if (was !== s.sex) applyStatic(); render(); renderSettings(); });
+  unsub = store.subscribe((evs) => { events = evs; render(); }, (err) => {
+    console.error(err);
+    if (err.code === 'permission-denied') { $('#login-error').textContent = t('notAllowed'); store.logout(); }
+  });
+  render(); renderSettings();
+}
+function renderBabySwitch() {
+  const sel = $('#baby-select');
+  sel.classList.toggle('hidden', babies.length < 2);
+  sel.innerHTML = babies.map((b) => `<option value="${b.id}">${(b.name || t('addName')).replace(/</g, '&lt;')}</option>`).join('');
+  sel.value = store.babyId;
+  $('#baby-name').classList.toggle('hidden', babies.length > 1);
+}
+$('#baby-select').onchange = (e) => { store.setBaby(e.target.value); openBaby(); };
+$('#btn-add-baby').onclick = async () => {
+  const name = (prompt(t('addBabyAsk')) || '').trim(); if (!name) return;
+  store.setBaby(await store.addBaby(name)); openBaby();
+};
+function startApp() {
+  $('#login').classList.add('hidden'); $('#family').classList.add('hidden'); $('#app').classList.remove('hidden');
+  renderFamily(); checkMinBuild();
+  if (!store._guarded) { const o = store.saveSettings.bind(store); store.saveSettings = (x) => (isLocked() ? (toast(t('lockedToast')), Promise.resolve()) : o(x)); store._guarded = true; }
+  purchases.setup(store.familyId()).catch(() => {});
+  unsubPlan?.(); unsubPlan = store.subscribePlan((p) => { planInfo = p; renderLock(); renderFamilyPlan(); });
+  unsubBabies?.(); unsubBabies = store.subscribeBabies((bs) => { babies = bs; renderBabySwitch(); renderHeaderName(); });
+  openBaby();
+}
+function renderHeaderName() { $('#baby-name').textContent = settings.babyName || t('addName'); $('#baby-name').classList.toggle('hidden', babies.length > 1); }
+
 // ---------- boot ----------
 async function boot() {
   applyStatic();
   store = await createStore();
   store.onSync((ok) => $('#sync').classList.toggle('pending', !ok));
-  store.onAuth((user) => {
-    unsub?.(); unsub = null;
-    if (!user) { $('#app').classList.add('hidden'); $('#login').classList.remove('hidden'); return; }
-    $('#login').classList.add('hidden'); $('#app').classList.remove('hidden');
-    renderSettings();
-    store.subscribeSettings((s) => { settings = s; render(); renderSettings(); });
-    unsub = store.subscribe((evs) => { events = evs; render(); }, (err) => {
-      console.error(err);
-      if (err.code === 'permission-denied') { $('#login-error').textContent = t('notAllowed'); store.logout(); }
-    });
+  store.onAuth(async (user) => {
+    unsub?.(); unsub = null; unsubSet?.(); unsubSet = null; unsubBabies?.(); unsubBabies = null; unsubPlan?.(); unsubPlan = null;
+    if (!user) { $('#app').classList.add('hidden'); $('#family').classList.add('hidden'); $('#login').classList.remove('hidden'); return; }
+    if (!user.verified) { // password account that has not confirmed its email yet
+      $('#login').classList.add('hidden'); $('#app').classList.add('hidden'); $('#verify').classList.remove('hidden'); return;
+    }
+    $('#verify').classList.add('hidden');
+    if (localStorage.getItem('consentPending')) { store.saveConsent().then(() => localStorage.removeItem('consentPending')).catch(() => {}); }
+    let fam;
+    try { fam = await store.loadFamily(); }
+    catch (e) { console.error(e); $('#login-error').textContent = e.message; store.logout(); return; }
+    if (!fam) showFamilyScreen(); else startApp();
   });
   setInterval(renderHome, 15000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) renderHome(); });
