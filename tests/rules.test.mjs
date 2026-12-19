@@ -60,6 +60,7 @@ await chk('lapsed monthly: write blocked', assertFails(setDoc(doc(A,'families/la
 await chk('paid annual: write ok', assertSucceeds(setDoc(doc(A,'families/paid/babies/k/events/n'),{type:'sleep',start:2})));
 await chk('free: write ok', assertSucceeds(setDoc(doc(A,'families/free/babies/k/events/n'),{type:'sleep',start:2})));
 await chk('member cannot set planEndsAt', assertFails(updateDoc(doc(A,'families/exp'),{planEndsAt:Date.now()+1e10})));
+await chk('member cannot freeze plan events (planEventMs)', assertFails(updateDoc(doc(A,'families/exp'),{planEventMs:9e15})));
 await chk('member cannot become free', assertFails(updateDoc(doc(A,'families/exp'),{plan:'free'})));
 await chk('config readable when signed in', assertSucceeds(getDoc(doc(A,'config/app'))));
 await chk('config not writable', assertFails(setDoc(doc(A,'config/app'),{minBuild:99})));

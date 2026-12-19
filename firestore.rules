@@ -29,7 +29,8 @@ service cloud.firestore {
       allow read: if isMember(fid);
       allow update: if isMember(fid) && request.resource.data.ownerUid == resource.data.ownerUid
         && request.resource.data.plan == resource.data.plan && request.resource.data.trialEndsAt == resource.data.trialEndsAt
-        && request.resource.data.get('planEndsAt', null) == resource.data.get('planEndsAt', null);
+        && request.resource.data.get('planEndsAt', null) == resource.data.get('planEndsAt', null)
+        && request.resource.data.get('planEventMs', null) == resource.data.get('planEventMs', null);
       allow delete: if isMember(fid) && resource.data.ownerUid == request.auth.uid;
 
       // Exactly two seats per family: 'papa' and 'mama'. A seat is a create-only document, so it can never be taken twice.

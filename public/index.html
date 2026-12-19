@@ -16,11 +16,18 @@
       <div class="moon">☾</div>
       <h1 data-i18n="appName"></h1>
       <p data-i18n="loginText"></p>
+      <label class="check consent"><input id="consent" type="checkbox"> <span><span data-i18n="consentText"></span> <a href="terms.html" data-i18n="termsLink"></a> · <a href="privacy.html" data-i18n="privacyLink"></a></span></label>
       <button id="btn-login" class="primary" data-i18n="loginBtn"></button>
       <button id="btn-login-apple" class="ghost hidden" data-i18n="loginApple"></button>
+      <details class="email-login"><summary data-i18n="emailLogin"></summary>
+        <input id="login-email" type="email" autocomplete="email" data-i18n-ph="emailPh">
+        <input id="login-pass" type="password" autocomplete="current-password" data-i18n-ph="passPh">
+        <div class="inline"><button id="btn-email-in" class="ghost" data-i18n="emailLogin"></button><button id="btn-email-up" class="ghost" data-i18n="emailSignUp"></button></div>
+        <button id="btn-email-reset" class="linklike" data-i18n="emailReset"></button>
+      </details>
       <p id="login-error" class="error"></p>
       <div class="lang-switch">
-        <button data-lang="es">Español</button> · <button data-lang="en">English</button>
+        <button data-lang="es">Español</button> · <button data-lang="en">English</button> · <button data-lang="pt-BR">Português</button>
       </div>
     </div>
   </div>
@@ -42,6 +49,10 @@
     </div>
   </div>
 
+  <div id="update-screen" class="screen hidden">
+    <div class="login-box"><div class="moon">☾</div><h1 data-i18n="updateTitle"></h1><p data-i18n="updateText"></p></div>
+  </div>
+
   <div id="app" class="hidden">
     <header>
       <div>
@@ -51,6 +62,11 @@
     </header>
 
     <main id="view-home" class="view">
+      <section id="lock-banner" class="card lock hidden">
+        <h3>🔒 <span data-i18n="lockTitle"></span></h3>
+        <p id="lock-text" class="muted small"></p>
+        <button id="btn-plans" class="primary" data-i18n="lockBtn"></button>
+      </section>
       <section class="hero">
         <div class="hero-label" id="hero-label"></div>
         <div class="hero-time" id="hero-time">–</div>
@@ -134,6 +150,9 @@
       <label class="field"><span data-i18n="babyName"></span>
         <input id="set-name" type="text" maxlength="30">
       </label>
+      <label class="field"><span data-i18n="sexLabel"></span>
+        <select id="set-sex"><option value="girl" data-i18n="sexGirl"></option><option value="boy" data-i18n="sexBoy"></option></select>
+      </label>
       <label class="field"><span data-i18n="birthDate"></span>
         <input id="set-birth" type="date">
       </label>
@@ -154,6 +173,7 @@
         <select id="set-lang">
           <option value="es">Español</option>
           <option value="en">English</option>
+          <option value="pt-BR">Português</option>
         </select>
       </label>
       <div class="field"><span data-i18n="famSection"></span>
@@ -163,10 +183,15 @@
         <p class="muted small" data-i18n="famInviteHelp"></p>
         <button class="ghost hidden" id="btn-import" data-i18n="famImport"></button>
         <button class="ghost" id="btn-leave" data-i18n="famLeave"></button></div>
+      <div class="field"><span data-i18n="helpSection"></span>
+        <button class="ghost" id="btn-plans2" data-i18n="lockBtn"></button>
+        <button class="ghost" id="btn-export" data-i18n="exportCsv"></button>
+        <a class="ghost btn-link hidden" id="link-support" data-i18n="helpContact"></a>
+        <a class="ghost btn-link" id="link-manage" target="_blank" rel="noopener" data-i18n="payManage"></a>
+        <p class="muted small"><a href="terms.html" data-i18n="termsLink"></a> · <a href="privacy.html" data-i18n="privacyLink"></a></p></div>
       <p class="muted" id="who"></p>
       <button id="btn-logout" class="ghost" data-i18n="logout"></button>
       <button id="btn-delete-account" class="danger" data-i18n="deleteAccount"></button>
-      <p class="muted small"><a href="privacy.html" data-i18n="privacyLink"></a></p>
       <p class="muted small" id="mode-note"></p>
     </main>
 

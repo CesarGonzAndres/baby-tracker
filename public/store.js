@@ -4,8 +4,10 @@
 // Event: { id, type: 'sleep'|'nursing'|'bottle'|'diaper', start: ms, end: ms|null,
 //          side?: 'L'|'R', ml?: number, kind?: 'pee'|'poo'|'both', by?: string }
 import { firebaseConfig } from './firebase-config.js';
+import { appConfig } from './app-config.js';
 
 const FB = 'https://www.gstatic.com/firebasejs/13.4.0/';
+export const RECENT_DAYS = 14;
 export const isLocal = !firebaseConfig.apiKey;
 
 export async function createStore() {
@@ -47,7 +49,13 @@ function localStore() {
     async createFamily() {}, async joinFamily() {},
     async inviteCode() { return 'LOCAL000'; }, async newInviteCode() { return 'LOCAL000'; },
     async members() { return [{ uid: 'local', name: 'Test', role: 'papa' }]; },
-    async plan() { return { plan: 'demo', trialEndsAt: Date.now() + 7 * 864e5 }; },
+    async plan() { return { plan: 'free' }; },
+    subscribePlan(cb) { cb({ plan: 'free' }); return () => {}; },
+    familyId() { return 'local'; },
+    async loginEmail() {}, async signUpEmail() {}, async resetPassword() {}, async saveConsent() {},
+    async allEvents() { return read().sort((a, b) => b.start - a.start); },
+    async eventsBefore(ms) { return read().filter((e) => e.start < ms).sort((a, b) => b.start - a.start).slice(0, 100); },
+    async minBuild() { return 0; },
     async leaveFamily() {}, async deleteAccount() {},
     async hasLegacy() { return false; }, async importLegacy() {},
   };
@@ -128,7 +136,7 @@ async function firebaseStore() {
     async createFamily(babyName, role) {
       const id = F.doc(F.collection(db, 'families')).id, uid = me().uid;
       const b = F.writeBatch(db);
-      b.set(F.doc(db, 'families', id), { ownerUid: uid, createdAt: Date.now(), plan: 'demo', trialEndsAt: Date.now() + 7 * 864e5 });
+      b.set(F.doc(db, 'families', id), { ownerUid: uid, createdAt: Date.now(), plan: 'demo', schemaVersion: 1, trialEndsAt: Date.now() + 7 * 864e5 });
       b.set(F.doc(db, 'families', id, 'roles', role), { uid });
       b.set(F.doc(db, 'families', id, 'members', uid), memberData({ role }));
       b.set(F.doc(db, 'users', uid), { familyId: id });
@@ -171,7 +179,20 @@ async function firebaseStore() {
       await b.commit();
       return code;
     },
-    async plan() { const f = (await F.getDoc(fam())).data(); return { plan: f.plan || 'demo', trialEndsAt: f.trialEndsAt || null }; },
+    async plan() { const f = (await F.getDoc(fam())).data(); return { plan: f.plan || 'demo', trialEndsAt: f.trialEndsAt || null, planEndsAt: f.planEndsAt || null }; },
+    // Live: the server (RevenueCat webhook) changes the plan while the app is open.
+    subscribePlan(cb) { return F.onSnapshot(fam(), (d) => { const f = d.data(); if (f) cb({ plan: f.plan || 'demo', trialEndsAt: f.trialEndsAt || null, planEndsAt: f.planEndsAt || null }); }, () => {}); },
+    familyId() { return fid; },
+    async eventsBefore(ms) { // next 100 older entries, whatever the gap
+      const q = F.query(eventsCol(), F.where('start', '<', ms), F.orderBy('start', 'desc'), F.limit(100));
+      return (await F.getDocs(q)).docs.map((d) => ({ id: d.id, ...d.data() }));
+    },
+    async allEvents() { return (await F.getDocs(F.query(eventsCol(), F.orderBy('start', 'desc')))).docs.map((d) => ({ id: d.id, ...d.data() })); },
+    async minBuild() { try { return (await F.getDoc(F.doc(db, 'config', 'app'))).data()?.minBuild || 0; } catch { return 0; } },
+    async saveConsent() { await F.setDoc(F.doc(db, 'users', me().uid), { consentAt: Date.now() }, { merge: true }); },
+    async loginEmail(email, pw) { await A.signInWithEmailAndPassword(auth, email, pw); },
+    async signUpEmail(email, pw) { await A.createUserWithEmailAndPassword(auth, email, pw); },
+    async resetPassword(email) { await A.sendPasswordResetEmail(auth, email); },
     async members() {
       const snap = await F.getDocs(F.collection(db, 'families', fid, 'members'));
       return snap.docs.map((d) => ({ uid: d.id, ...d.data() }));
@@ -198,6 +219,11 @@ async function firebaseStore() {
       fid = null;
     },
     async deleteAccount() {
+      if (appConfig.useServerFunctions) { // complete server-side delete (functions/index.js), also removes the sign-in itself
+        const { getFunctions, httpsCallable } = await import(FB + 'firebase-functions.js');
+        await httpsCallable(getFunctions(app, 'southamerica-west1'), 'deleteAccount')();
+        fid = null; await A.signOut(auth).catch(() => {}); return;
+      }
       if (fid) await store.leaveFamily();
       const u = me();
       try { await A.deleteUser(u); }
@@ -220,8 +246,9 @@ async function firebaseStore() {
     },
 
     // ----- data -----
+    // Only the last 14 days are kept live (Home, Resumen); older entries are fetched in pages from History. Keeps reads (and cost) small.
     subscribe(cb, onErr) {
-      const q = F.query(eventsCol(), F.orderBy('start', 'desc'), F.limit(500));
+      const q = F.query(eventsCol(), F.where('start', '>=', Date.now() - RECENT_DAYS * 864e5), F.orderBy('start', 'desc'));
       return F.onSnapshot(q, { includeMetadataChanges: true }, (snap) => {
         store._pending = snap.metadata.hasPendingWrites || snap.metadata.fromCache;
         store._syncCb?.(!store._pending);

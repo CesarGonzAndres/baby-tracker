@@ -9,6 +9,7 @@ android {
 
 dependencies {
     implementation project(':capacitor-firebase-authentication')
+    implementation project(':revenuecat-purchases-capacitor')
 
 }
 
