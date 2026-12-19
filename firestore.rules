@@ -11,17 +11,30 @@ service cloud.firestore {
 
     // A family = one baby's shared log. Members are documents in families/{fid}/members/{uid}.
     match /families/{fid} {
-      allow create: if signedIn() && request.resource.data.ownerUid == request.auth.uid;
+      // plan: 'demo' (7-day trial, nothing paid) | 'monthly' | 'annual'. Clients can only start a demo; paid plans are set server-side
+      // (console now, store-subscription webhook later), so a client can never upgrade itself.
+      allow create: if signedIn() && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.plan == 'demo' && request.resource.data.trialEndsAt is number;
       allow read: if isMember(fid);
-      allow update: if isMember(fid) && request.resource.data.ownerUid == resource.data.ownerUid;
+      allow update: if isMember(fid) && request.resource.data.ownerUid == resource.data.ownerUid
+        && request.resource.data.plan == resource.data.plan && request.resource.data.trialEndsAt == resource.data.trialEndsAt;
       allow delete: if isMember(fid) && resource.data.ownerUid == request.auth.uid;
 
+      // Exactly two seats per family: 'papa' and 'mama'. A seat is a create-only document, so it can never be taken twice.
+      match /roles/{role} {
+        allow read: if isMember(fid);
+        allow create: if signedIn() && role in ['papa', 'mama'] && request.resource.data.uid == request.auth.uid;
+        allow delete: if signedIn() && resource.data.uid == request.auth.uid;
+      }
       match /members/{uid} {
         allow read: if isMember(fid);
         // Join: as the owner of a brand-new family, or with a valid invite code that belongs to this family.
-        allow create: if signedIn() && request.auth.uid == uid && (
-          getAfter(/databases/$(database)/documents/families/$(fid)).data.ownerUid == uid
-          || get(/databases/$(database)/documents/invites/$(request.resource.data.code)).data.familyId == fid);
+        // The member must also hold the seat for the role they claim (written in the same batch).
+        allow create: if signedIn() && request.auth.uid == uid
+          && request.resource.data.role in ['papa', 'mama']
+          && getAfter(/databases/$(database)/documents/families/$(fid)/roles/$(request.resource.data.role)).data.uid == uid
+          && (getAfter(/databases/$(database)/documents/families/$(fid)).data.ownerUid == uid
+              || get(/databases/$(database)/documents/invites/$(request.resource.data.code)).data.familyId == fid);
         // Leave yourself, or the owner removes anyone.
         allow delete: if signedIn() && (request.auth.uid == uid
           || get(/databases/$(database)/documents/families/$(fid)).data.ownerUid == request.auth.uid);

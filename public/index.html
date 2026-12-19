@@ -30,6 +30,8 @@
       <h1 data-i18n="famTitle"></h1>
       <p data-i18n="famText"></p>
       <label class="field"><span data-i18n="babyName"></span><input id="fam-baby" type="text" maxlength="30"></label>
+      <label class="field"><span data-i18n="famRole"></span>
+        <select id="fam-role"><option value="papa" data-i18n="rolePapa"></option><option value="mama" data-i18n="roleMama"></option></select></label>
       <button id="btn-create" class="primary" data-i18n="famCreate"></button>
       <p class="muted" data-i18n="famOr"></p>
       <label class="field"><span data-i18n="famCodeLabel"></span><input id="fam-code" type="text" maxlength="12" autocapitalize="characters" autocomplete="off"></label>
@@ -143,6 +145,7 @@
       <div class="field"><span data-i18n="famSection"></span>
         <div class="inline"><input id="fam-invite" type="text" readonly><button class="ghost" id="btn-invite-share" data-i18n="famShare"></button></div>
         <p class="muted small" id="fam-members"></p>
+        <p class="muted small" id="fam-plan"></p>
         <p class="muted small" data-i18n="famInviteHelp"></p>
         <button class="ghost hidden" id="btn-import" data-i18n="famImport"></button>
         <button class="ghost" id="btn-leave" data-i18n="famLeave"></button></div>

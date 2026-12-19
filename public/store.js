@@ -34,7 +34,8 @@ function localStore() {
     async loadFamily() { return { id: 'local' }; },
     async createFamily() {}, async joinFamily() {},
     async inviteCode() { return 'LOCAL000'; }, async newInviteCode() { return 'LOCAL000'; },
-    async members() { return [{ uid: 'local', name: 'Test' }]; },
+    async members() { return [{ uid: 'local', name: 'Test', role: 'papa' }]; },
+    async plan() { return { plan: 'demo', trialEndsAt: Date.now() + 7 * 864e5 }; },
     async leaveFamily() {}, async deleteAccount() {},
     async hasLegacy() { return false; }, async importLegacy() {},
   };
@@ -90,11 +91,12 @@ async function firebaseStore() {
       catch (e) { if (e.code === 'permission-denied') { await F.deleteDoc(F.doc(db, 'users', me().uid)); return null; } throw e; }
       fid = id; return { id };
     },
-    async createFamily(babyName) {
+    async createFamily(babyName, role) {
       const id = F.doc(F.collection(db, 'families')).id, uid = me().uid;
       const b = F.writeBatch(db);
-      b.set(F.doc(db, 'families', id), { ownerUid: uid, createdAt: Date.now() });
-      b.set(F.doc(db, 'families', id, 'members', uid), memberData());
+      b.set(F.doc(db, 'families', id), { ownerUid: uid, createdAt: Date.now(), plan: 'demo', trialEndsAt: Date.now() + 7 * 864e5 });
+      b.set(F.doc(db, 'families', id, 'roles', role), { uid });
+      b.set(F.doc(db, 'families', id, 'members', uid), memberData({ role }));
       b.set(F.doc(db, 'users', uid), { familyId: id });
       await b.commit(); // exists() in rules sees the state before a batch, so settings go in a second write
       fid = id;
@@ -106,10 +108,13 @@ async function firebaseStore() {
       try { inv = await F.getDoc(F.doc(db, 'invites', code)); } catch { inv = null; }
       if (!code || !inv?.exists()) throw Object.assign(new Error('invalid-code'), { code: 'invalid-code' });
       const id = inv.data().familyId, uid = me().uid;
+      const role = inv.data().role === 'papa' ? 'mama' : 'papa'; // the invite carries the creator's seat; we take the other
       const b = F.writeBatch(db);
-      b.set(F.doc(db, 'families', id, 'members', uid), memberData({ code }));
+      b.set(F.doc(db, 'families', id, 'roles', role), { uid });
+      b.set(F.doc(db, 'families', id, 'members', uid), memberData({ code, role }));
       b.set(F.doc(db, 'users', uid), { familyId: id });
-      await b.commit();
+      try { await b.commit(); }
+      catch (e) { if (e.code === 'permission-denied') throw Object.assign(new Error('family-full'), { code: 'family-full' }); throw e; }
       fid = id;
     },
     async inviteCode() {
@@ -119,13 +124,15 @@ async function firebaseStore() {
     },
     async newInviteCode() {
       const f = await F.getDoc(fam()), old = f.data().inviteCode, code = makeCode();
+      const mine = (await store.members()).find((m) => m.uid === me().uid);
       const b = F.writeBatch(db);
-      b.set(F.doc(db, 'invites', code), { familyId: fid, createdBy: me().uid });
+      b.set(F.doc(db, 'invites', code), { familyId: fid, createdBy: me().uid, role: mine?.role || 'papa' });
       b.update(fam(), { inviteCode: code });
       if (old) b.delete(F.doc(db, 'invites', old));
       await b.commit();
       return code;
     },
+    async plan() { const f = (await F.getDoc(fam())).data(); return { plan: f.plan || 'demo', trialEndsAt: f.trialEndsAt || null }; },
     async members() {
       const snap = await F.getDocs(F.collection(db, 'families', fid, 'members'));
       return snap.docs.map((d) => ({ uid: d.id, ...d.data() }));
@@ -142,7 +149,9 @@ async function firebaseStore() {
         if (f.data()?.inviteCode) await F.deleteDoc(F.doc(db, 'invites', f.data().inviteCode));
         await F.deleteDoc(fam()); // the family doc goes before our membership, which the rule depends on
       }
+      const mine = ms.find((m) => m.uid === uid);
       await F.deleteDoc(fam('members', uid));
+      if (mine?.role) await F.deleteDoc(fam('roles', mine.role));
       await F.deleteDoc(F.doc(db, 'users', uid));
       fid = null;
     },

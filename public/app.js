@@ -731,9 +731,9 @@ function showFamilyScreen() {
 const famBusy = async (fn) => {
   $('#fam-error').textContent = '';
   try { await fn(); localStorage.removeItem('joinCode'); startApp(); }
-  catch (e) { console.error(e); $('#fam-error').textContent = e.code === 'invalid-code' ? t('badCode') : e.message; }
+  catch (e) { console.error(e); $('#fam-error').textContent = e.code === 'invalid-code' ? t('badCode') : e.code === 'family-full' ? t('famFull') : e.message; }
 };
-$('#btn-create').onclick = () => famBusy(() => store.createFamily($('#fam-baby').value.trim()));
+$('#btn-create').onclick = () => famBusy(() => store.createFamily($('#fam-baby').value.trim(), $('#fam-role').value));
 $('#btn-join').onclick = () => famBusy(() => store.joinFamily($('#fam-code').value));
 $('#btn-fam-logout').onclick = () => store.logout();
 
@@ -741,7 +741,10 @@ async function renderFamily() {
   if (isLocal) { $('#fam-invite').value = ''; return; }
   try {
     $('#fam-invite').value = await store.inviteCode();
-    $('#fam-members').textContent = t('famMembers', { n: (await store.members()).length });
+    $('#fam-members').textContent = (await store.members()).map((m) => `${t(m.role === 'mama' ? 'roleMama' : 'rolePapa')}: ${m.name}`).join(' · ');
+    const pl = await store.plan();
+    const days = pl.trialEndsAt ? Math.max(0, Math.ceil((pl.trialEndsAt - Date.now()) / 864e5)) : 0;
+    $('#fam-plan').textContent = t('planLabel', { p: t('plan_' + pl.plan) }) + (pl.plan === 'demo' ? ' · ' + t('planDays', { n: days }) : '');
     $('#btn-import').classList.toggle('hidden', !(await store.hasLegacy()) || localStorage.getItem('imported') === '1');
   } catch (e) { console.error(e); }
 }
