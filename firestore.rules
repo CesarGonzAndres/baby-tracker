@@ -39,8 +39,8 @@ service cloud.firestore {
         allow delete: if signedIn() && (request.auth.uid == uid
           || get(/databases/$(database)/documents/families/$(fid)).data.ownerUid == request.auth.uid);
       }
-      match /events/{id} { allow read, write: if isMember(fid); }
-      match /meta/{id} { allow read, write: if isMember(fid); }
+      // One or more children; each has its own events and settings underneath.
+      match /babies/{bid}/{document=**} { allow read, write: if isMember(fid); }
     }
 
     // Invite codes: anyone signed in can look one up by its exact code (no listing); only members create them.

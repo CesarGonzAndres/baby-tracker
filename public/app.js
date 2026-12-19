@@ -7,7 +7,7 @@ const isNightNow = (settings) => nightOverlap(Date.now(), Date.now() + 60000, ni
 
 const $ = (s) => document.querySelector(s);
 const MIN = 60000, HOUR = 60 * MIN, DAY = 24 * HOUR;
-let store, events = [], settings = {}, unsub = null;
+let store, events = [], settings = {}, unsub = null, babies = [];
 
 // ---------- formatting ----------
 function dur(ms) {
@@ -174,6 +174,7 @@ function renderHome() {
   for (const type of ['sleep', 'diaper']) $(`#${type}-count`).textContent = todayCount(type) || '';
   $('#food-count').textContent = todayCount('nursing') + todayCount('bottle') || '';
   $('#baby-name').textContent = settings.babyName || t('addName');
+  $('#baby-name').classList.toggle('hidden', babies.length > 1);
   $('#baby-age').textContent = ageLabel(ageDays());
   renderAvatar($('#avatar'), events, t);
   renderNap();
@@ -761,16 +762,35 @@ $('#btn-delete-account').onclick = async () => {
   try { await store.deleteAccount(); location.reload(); } catch (e) { console.error(e); toast(e.message); }
 };
 
-let unsubSet = null;
-function startApp() {
-  $('#login').classList.add('hidden'); $('#family').classList.add('hidden'); $('#app').classList.remove('hidden');
-  renderSettings(); renderFamily();
-  unsubSet?.(); unsubSet = store.subscribeSettings((s) => { settings = s; render(); renderSettings(); });
-  unsub?.(); unsub = store.subscribe((evs) => { events = evs; render(); }, (err) => {
+let unsubSet = null, unsubBabies = null;
+function openBaby() { // (re)load everything for the selected child: Home, History and Resumen all read from these two streams
+  unsubSet?.(); unsub?.(); events = []; settings = {};
+  unsubSet = store.subscribeSettings((s) => { settings = s; render(); renderSettings(); });
+  unsub = store.subscribe((evs) => { events = evs; render(); }, (err) => {
     console.error(err);
     if (err.code === 'permission-denied') { $('#login-error').textContent = t('notAllowed'); store.logout(); }
   });
+  render(); renderSettings();
 }
+function renderBabySwitch() {
+  const sel = $('#baby-select');
+  sel.classList.toggle('hidden', babies.length < 2);
+  sel.innerHTML = babies.map((b) => `<option value="${b.id}">${(b.name || t('addName')).replace(/</g, '&lt;')}</option>`).join('');
+  sel.value = store.babyId;
+  $('#baby-name').classList.toggle('hidden', babies.length > 1);
+}
+$('#baby-select').onchange = (e) => { store.setBaby(e.target.value); openBaby(); };
+$('#btn-add-baby').onclick = async () => {
+  const name = (prompt(t('addBabyAsk')) || '').trim(); if (!name) return;
+  store.setBaby(await store.addBaby(name)); openBaby();
+};
+function startApp() {
+  $('#login').classList.add('hidden'); $('#family').classList.add('hidden'); $('#app').classList.remove('hidden');
+  renderFamily();
+  unsubBabies?.(); unsubBabies = store.subscribeBabies((bs) => { babies = bs; renderBabySwitch(); renderHeaderName(); });
+  openBaby();
+}
+function renderHeaderName() { $('#baby-name').textContent = settings.babyName || t('addName'); $('#baby-name').classList.toggle('hidden', babies.length > 1); }
 
 // ---------- boot ----------
 async function boot() {
@@ -778,7 +798,7 @@ async function boot() {
   store = await createStore();
   store.onSync((ok) => $('#sync').classList.toggle('pending', !ok));
   store.onAuth(async (user) => {
-    unsub?.(); unsub = null; unsubSet?.(); unsubSet = null;
+    unsub?.(); unsub = null; unsubSet?.(); unsubSet = null; unsubBabies?.(); unsubBabies = null;
     if (!user) { $('#app').classList.add('hidden'); $('#family').classList.add('hidden'); $('#login').classList.remove('hidden'); return; }
     let fam;
     try { fam = await store.loadFamily(); }

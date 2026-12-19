@@ -13,13 +13,17 @@ export async function createStore() {
 }
 
 function localStore() {
-  const KEY = 'bt-events', SKEY = 'bt-settings';
-  const listeners = new Set(), setListeners = new Set();
-  const read = () => JSON.parse(localStorage.getItem(KEY) || '[]');
-  const write = (evs) => { localStorage.setItem(KEY, JSON.stringify(evs)); emit(); };
+  const listeners = new Set(), setListeners = new Set(), babyListeners = new Set();
+  const readBabies = () => JSON.parse(localStorage.getItem('bt-babies') || '[{"id":"b1","name":""}]');
+  const writeBabies = (bs) => { localStorage.setItem('bt-babies', JSON.stringify(bs)); babyListeners.forEach(cb => cb(bs)); };
+  let bid = localStorage.getItem('bt-bid') || 'b1';
+  // the first child keeps the original keys so earlier local data still shows
+  const KEY = () => bid === 'b1' ? 'bt-events' : 'bt-events-' + bid, SKEY = () => bid === 'b1' ? 'bt-settings' : 'bt-settings-' + bid;
+  const read = () => JSON.parse(localStorage.getItem(KEY()) || '[]');
+  const write = (evs) => { localStorage.setItem(KEY(), JSON.stringify(evs)); emit(); };
   const emit = () => { const evs = read().sort((a, b) => b.start - a.start); listeners.forEach(cb => cb(evs)); };
-  const readSet = () => JSON.parse(localStorage.getItem(SKEY) || '{}');
-  window.addEventListener('storage', (e) => { if (e.key === KEY) emit(); if (e.key === SKEY) setListeners.forEach(cb => cb(readSet())); });
+  const readSet = () => JSON.parse(localStorage.getItem(SKEY()) || '{}');
+  window.addEventListener('storage', (e) => { if (e.key === KEY()) emit(); if (e.key === SKEY()) setListeners.forEach(cb => cb(readSet())); });
   return {
     user: { email: 'local', name: 'Test' },
     onAuth(cb) { cb(this.user); },
@@ -28,9 +32,17 @@ function localStore() {
     async add(ev) { const id = crypto.randomUUID(); const evs = read(); evs.push({ ...ev, id, by: 'Test' }); write(evs); return id; },
     async update(id, patch) { write(read().map(e => e.id === id ? { ...e, ...patch } : e)); },
     async remove(id) { write(read().filter(e => e.id !== id)); },
-    subscribeSettings(cb) { setListeners.add(cb); cb(readSet()); },
-    async saveSettings(s) { const v = { ...readSet(), ...s }; localStorage.setItem(SKEY, JSON.stringify(v)); setListeners.forEach(cb => cb(v)); },
+    subscribeSettings(cb) { setListeners.add(cb); cb(readSet()); return () => setListeners.delete(cb); },
+    async saveSettings(s) {
+      const v = { ...readSet(), ...s }; localStorage.setItem(SKEY(), JSON.stringify(v)); setListeners.forEach(cb => cb(v));
+      if (s.babyName !== undefined) writeBabies(readBabies().map(x => x.id === bid ? { ...x, name: s.babyName } : x));
+    },
     onSync() {},
+    // children
+    subscribeBabies(cb) { babyListeners.add(cb); cb(readBabies()); return () => babyListeners.delete(cb); },
+    get babyId() { return bid; },
+    setBaby(id) { bid = id; localStorage.setItem('bt-bid', id); },
+    async addBaby(name) { const id = crypto.randomUUID().slice(0, 8); writeBabies([...readBabies(), { id, name }]); localStorage.setItem('bt-settings-' + id, JSON.stringify({ babyName: name })); return id; },
     async loadFamily() { return { id: 'local' }; },
     async createFamily() {}, async joinFamily() {},
     async inviteCode() { return 'LOCAL000'; }, async newInviteCode() { return 'LOCAL000'; },
@@ -56,8 +68,12 @@ async function firebaseStore() {
   let fid = null;
   const me = () => auth.currentUser;
   const fam = (...p) => F.doc(db, 'families', fid, ...p);
-  const eventsCol = () => F.collection(db, 'families', fid, 'events');
-  const settingsDoc = () => fam('meta', 'settings');
+  let bid = null; // the child being looked at; each child has its own events and settings
+  const babyDoc = (id = bid) => fam('babies', id);
+  const eventsCol = () => F.collection(db, 'families', fid, 'babies', bid, 'events');
+  const settingsDoc = () => fam('babies', bid, 'meta', 'settings');
+  const babiesCol = () => F.collection(db, 'families', fid, 'babies');
+  const pickBaby = (list) => { const saved = localStorage.getItem('bid:' + fid); bid = list.find((b) => b.id === saved)?.id || list[0].id; };
   const memberData = (extra = {}) => ({ email: me().email, name: (me().displayName || me().email).split(' ')[0], joinedAt: Date.now(), ...extra });
   const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0/O/1/I
   const makeCode = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => CODE_CHARS[b % CODE_CHARS.length]).join('');
@@ -89,7 +105,10 @@ async function firebaseStore() {
       if (!id) return null;
       try { await F.getDoc(F.doc(db, 'families', id)); } // fails with permission-denied if we are no longer a member
       catch (e) { if (e.code === 'permission-denied') { await F.deleteDoc(F.doc(db, 'users', me().uid)); return null; } throw e; }
-      fid = id; return { id };
+      fid = id;
+      let babies = (await F.getDocs(babiesCol())).docs.map((d) => ({ id: d.id }));
+      if (!babies.length) { const r = F.doc(babiesCol()); await F.setDoc(r, { name: '', createdAt: Date.now() }); babies = [{ id: r.id }]; }
+      pickBaby(babies); return { id };
     },
     async createFamily(babyName, role) {
       const id = F.doc(F.collection(db, 'families')).id, uid = me().uid;
@@ -100,7 +119,10 @@ async function firebaseStore() {
       b.set(F.doc(db, 'users', uid), { familyId: id });
       await b.commit(); // exists() in rules sees the state before a batch, so settings go in a second write
       fid = id;
+      const r = F.doc(babiesCol()); bid = r.id;
+      await F.setDoc(r, { name: babyName || '', createdAt: Date.now() });
       await F.setDoc(settingsDoc(), { babyName: babyName || '' }, { merge: true });
+      localStorage.setItem('bid:' + fid, bid);
     },
     async joinFamily(code) {
       code = (code || '').trim().toUpperCase();
@@ -116,6 +138,8 @@ async function firebaseStore() {
       try { await b.commit(); }
       catch (e) { if (e.code === 'permission-denied') throw Object.assign(new Error('family-full'), { code: 'family-full' }); throw e; }
       fid = id;
+      const babies = (await F.getDocs(babiesCol())).docs.map((d) => ({ id: d.id }));
+      if (babies.length) pickBaby(babies);
     },
     async inviteCode() {
       const f = await F.getDoc(fam());
@@ -142,10 +166,13 @@ async function firebaseStore() {
       const uid = me().uid;
       const ms = await store.members();
       if (ms.length <= 1) {
-        const evs = await F.getDocs(eventsCol());
-        await batched(evs.docs.map((d) => d.ref), (b, r) => b.delete(r));
+        for (const bb of (await F.getDocs(babiesCol())).docs) {
+          const evs = await F.getDocs(F.collection(db, 'families', fid, 'babies', bb.id, 'events'));
+          await batched(evs.docs.map((d) => d.ref), (b, r) => b.delete(r));
+          await F.deleteDoc(fam('babies', bb.id, 'meta', 'settings'));
+          await F.deleteDoc(bb.ref);
+        }
         const f = await F.getDoc(fam());
-        await F.deleteDoc(settingsDoc());
         if (f.data()?.inviteCode) await F.deleteDoc(F.doc(db, 'invites', f.data().inviteCode));
         await F.deleteDoc(fam()); // the family doc goes before our membership, which the rule depends on
       }
@@ -172,7 +199,7 @@ async function firebaseStore() {
     },
     async importLegacy() {
       const evs = await F.getDocs(F.collection(db, 'events'));
-      await batched(evs.docs, (b, d) => b.set(F.doc(db, 'families', fid, 'events', d.id), d.data()));
+      await batched(evs.docs, (b, d) => b.set(F.doc(eventsCol(), d.id), d.data())); // into the first child
       const s = await F.getDoc(F.doc(db, 'meta', 'settings'));
       if (s.exists()) await F.setDoc(settingsDoc(), s.data(), { merge: true });
     },
@@ -191,7 +218,20 @@ async function firebaseStore() {
     async update(id, patch) { fire(F.updateDoc(F.doc(eventsCol(), id), patch)); },
     async remove(id) { fire(F.deleteDoc(F.doc(eventsCol(), id))); },
     subscribeSettings(cb) { return F.onSnapshot(settingsDoc(), (s) => cb(s.data() || {}), () => {}); },
-    saveSettings: (s) => F.setDoc(settingsDoc(), s, { merge: true }),
+    async saveSettings(s) {
+      await F.setDoc(settingsDoc(), s, { merge: true });
+      if (s.babyName !== undefined) await F.setDoc(babyDoc(), { name: s.babyName }, { merge: true }); // keeps the child switcher label in step
+    },
+    // ----- children -----
+    subscribeBabies(cb) { return F.onSnapshot(F.query(babiesCol(), F.orderBy('createdAt')), (snap) => cb(snap.docs.map((d) => ({ id: d.id, name: d.data().name || '' }))), () => {}); },
+    get babyId() { return bid; },
+    setBaby(id) { bid = id; localStorage.setItem('bid:' + fid, id); },
+    async addBaby(name) {
+      const r = F.doc(babiesCol());
+      await F.setDoc(r, { name, createdAt: Date.now() });
+      await F.setDoc(fam('babies', r.id, 'meta', 'settings'), { babyName: name });
+      return r.id;
+    },
     onSync(cb) { store._syncCb = cb; },
   };
   return store;
