@@ -86,6 +86,15 @@
           </span>
           <span class="count" id="diaper-count"></span>
         </button>
+        <button class="tile wide hidden" data-type="screen" id="tile-screen">
+          <span class="badge" id="screen-icon">📱</span>
+          <span class="tile-text">
+            <span class="tile-title" data-i18n="screen"></span>
+            <span class="tile-time" id="screen-time"></span>
+            <span class="tile-sub" id="screen-sub">–</span>
+          </span>
+          <span class="count" id="screen-count"></span>
+        </button>
       </div>
       <section id="recent" class="card hidden">
         <h3><span data-i18n="recentTitle"></span></h3>
@@ -131,6 +140,8 @@
         <div class="two-cols"><label class="field"><span data-i18n="nightFrom"></span><input id="set-nfrom" type="time"></label>
         <label class="field"><span data-i18n="nightTo"></span><input id="set-nto" type="time"></label></div>
         <p class="muted small" data-i18n="nightHelp"></p></div>
+      <label class="check"><input id="set-screen" type="checkbox"> <span data-i18n="screenSetting"></span></label>
+      <p class="muted small" data-i18n="screenHelp"></p>
       <label class="check"><input id="set-dim" type="checkbox"> <span data-i18n="dimNight"></span></label>
       <div class="field"><span data-i18n="dailySettings"></span>
         <div id="daily-items"></div>

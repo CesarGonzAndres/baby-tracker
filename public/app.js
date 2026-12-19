@@ -171,6 +171,13 @@ function renderHome() {
   $('#diaper-time').textContent = d ? clock(d.start) : '';
   $('#diaper-sub').textContent = d ? `${ago(d.start)} · ${t(d.kind)}` : t('never');
 
+  $('#tile-screen').classList.toggle('hidden', !settings.screenTime);
+  if (settings.screenTime) {
+    const sc = ofType('screen')[0];
+    $('#screen-time').textContent = sc ? clock(sc.start) : '';
+    $('#screen-sub').textContent = sc ? t('screenToday', { m: mins(screenToday()) }) : t('never');
+    $('#screen-count').textContent = ofType('screen').filter((e) => e.start >= startOfToday()).length || '';
+  }
   for (const type of ['sleep', 'diaper']) $(`#${type}-count`).textContent = todayCount(type) || '';
   $('#food-count').textContent = todayCount('nursing') + todayCount('bottle') || '';
   $('#baby-name').textContent = settings.babyName || t('addName');
@@ -223,15 +230,18 @@ $('#daily-add').onclick = () => {
   if (!dailyItems().includes(v)) store.saveSettings({ dailyItems: [...dailyItems(), v] });
   $('#daily-new').value = '';
 };
+$('#set-screen').onchange = (e) => { store.saveSettings({ screenTime: e.target.checked }); };
 $('#set-dim').onchange = (e) => { store.saveSettings({ dimNight: e.target.checked }); };
 
 
 // ---------- history ----------
-const ICON = { daily: '✓', sleep: '☾', wake: '☀', nursing: '♡', pump: '💧', bottle: '🍼', diaper: '◌' };
+const ICON = { daily: '✓', sleep: '☾', wake: '☀', nursing: '♡', pump: '💧', bottle: '🍼', diaper: '◌', screen: '📱' };
 let filter = 'all';
 const FOOD = ['nursing', 'bottle', 'pump'];
 if (!['all', 'sleep', 'wake', 'food', 'diaper'].includes(filter)) filter = 'all';
-const types = () => ['sleep', 'nursing', 'pump', 'bottle', 'diaper'];
+const types = () => ['sleep', 'nursing', 'pump', 'bottle', 'diaper', ...(settings.screenTime ? ['screen'] : [])];
+const mins = (m) => (m >= 60 ? `${Math.floor(m / 60)} h ${m % 60 ? (m % 60) + ' min' : ''}`.trim() : `${m} min`);
+const screenToday = () => ofType('screen').filter((e) => e.start >= startOfToday()).reduce((a, e) => a + (e.mins || 0), 0);
 const foodLabel = (e) => (e.type === 'nursing' ? `${t('nursing')} · ${e.end ? dur(e.end - e.start) : t('running')}` : `${t(e.type)} · ${e.ml} ml`);
 const sideLabel = (s) => (s === 'both' ? t('bothSides') : sideName(s));
 // Night sleep gets a moon, daytime sleep a cloud-sun (the plain sun is already "awake").
@@ -245,6 +255,7 @@ function detail(e) {
   if (e.type === 'nursing') return `${sideName(e.side)} · ${e.end ? dur(e.end - e.start) : t('running')}`;
   if (e.type === 'pump') return `${e.ml} ml`;
   if (e.type === 'bottle') return `${e.ml} ml`;
+  if (e.type === 'screen') return mins(e.mins || 0);
   return t(e.kind);
 }
 function dayLabel(ts) {
@@ -255,7 +266,7 @@ function dayLabel(ts) {
 }
 function renderHistory() {
   const list = $('#history-list');
-  $('#filters').innerHTML = ['all', 'sleep', 'wake', 'food', 'diaper']
+  $('#filters').innerHTML = ['all', 'sleep', 'wake', 'food', 'diaper', ...(settings.screenTime ? ['screen'] : [])]
     .map((f) => `<button data-f="${f}" class="${f === filter ? 'on' : ''}">${f === 'all' ? t('all') : (f === 'food' ? '🍼' : ICON[f]) + ' ' + t(f)}</button>`).join('');
   const all = [...events, ...wakeWindows()].sort((a, b) => b.start - a.start);
   const shown = filter === 'all' ? all : all.filter((e) => (filter === 'food' ? FOOD.includes(e.type) : e.type === filter));
@@ -264,7 +275,7 @@ function renderHistory() {
   for (const e of shown.slice(0, 300)) {
     const day = dayLabel(e.start);
     if (day !== lastDay) { html += `<h3>${esc(day)}</h3>`; lastDay = day; }
-    const time = clock(e.start) + (e.end && e.type !== 'bottle' && e.type !== 'pump' && e.type !== 'diaper' ? `–${clock(e.end)}` : '');
+    const time = clock(e.start) + (e.end && e.type !== 'bottle' && e.type !== 'pump' && e.type !== 'diaper' && e.type !== 'screen' ? `–${clock(e.end)}` : '');
     html += `<button class="row ${e.type === 'wake' ? 'wake' : ''}" data-id="${esc(e.id)}">
       <span class="row-icon">${e.type === 'sleep' ? sleepIcon(e) : ICON[e.type]}</span>
       <span class="row-main"><b>${esc(e.type === 'daily' ? e.item : t(e.type))}</b><small>${esc(detail(e))}${e.by ? ' · ' + esc(t('by', { n: e.by })) : ''}</small></span>
@@ -428,7 +439,15 @@ function renderSummary() {
     + (rows.nursing ? card('♡', t('nursing'), rows.nursing) : '')
     + (rows.pump ? card('💧', t('pump'), rows.pump) : '')
     + card('◌', t('diaper'), rows.diaper)
+    + screenCard()
     + `<p class="muted small center">${t('notMedical')}</p>`;
+}
+function screenCard() {
+  if (!settings.screenTime) return '';
+  const days = period === 'week' ? 7 : 1, from = startOfToday() - (days - 1) * DAY;
+  const total = ofType('screen').filter((e) => e.start >= from).reduce((a, e) => a + (e.mins || 0), 0);
+  const label = period === 'week' ? t('screenAvg', { m: '' }).replace(/[:\s]*$/, '') : t('screenToday', { m: '' }).trim();
+  return `<section class="card"><h3>📱 ${esc(t('screen'))}</h3><div class="stat"><span>${esc(label)}</span><b>${esc(mins(Math.round(total / days)))}</b><small></small></div></section>`;
 }
 function summaryText() {
   const { cur, prev } = summary(events, period, Date.now(), nightOf(settings));
@@ -614,7 +633,17 @@ function onDiaper() {
   });
 }
 
-const TAP = { sleep: onSleep, food: onFood, diaper: onDiaper };
+function onScreen() {
+  const opts = [15, 30, 45, 60, 90, 120];
+  openSheet(`<h3>📱 ${t('screen')}</h3><p class="muted center small">${t('screenToday', { m: mins(screenToday()) })}</p>
+    <div class="choice three">${opts.map((v) => `<button data-m="${v}">${mins(v)}</button>`).join('')}</div>
+    <div class="inline"><input id="scm" type="number" inputmode="numeric" min="1" max="600" placeholder="${t('screenMins')}"><button class="primary" id="scs">${t('save')}</button></div>`, (s) => {
+    const save = (m) => { if (!(m > 0)) return; closeSheet(); act(() => addU({ type: 'screen', mins: m, start: Date.now(), end: Date.now() })); };
+    s.querySelectorAll('[data-m]').forEach((b) => b.onclick = () => save(+b.dataset.m));
+    s.querySelector('#scs').onclick = () => save(+s.querySelector('#scm').value);
+  });
+}
+const TAP = { sleep: onSleep, food: onFood, diaper: onDiaper, screen: onScreen };
 document.querySelectorAll('.tile').forEach((el) => el.onclick = () => TAP[el.dataset.type]());
 
 // ---------- edit / add ----------
@@ -629,6 +658,7 @@ function openEditor(e) {
     ${hasEnd ? `<label class="field">${t('end')}<input id="ee" type="datetime-local" value="${e.end ? toLocalInput(e.end) : ''}"></label>` : ''}
     ${e.type === 'nursing' ? `<label class="field">${t('side')}<select id="eside"><option value="L">${t('left')}</option><option value="R">${t('right')}</option></select></label>` : ''}
     ${e.type === 'bottle' || e.type === 'pump' ? `<label class="field">${t('amount')}<input id="eml" type="number" inputmode="numeric" min="1" value="${e.ml || ''}"></label>` : ''}
+    ${e.type === 'screen' ? `<label class="field">${t('screenMins')}<input id="emin" type="number" inputmode="numeric" min="1" value="${e.mins || ''}"></label>` : ''}
     ${e.type === 'diaper' ? `<label class="field">${t('kind')}<select id="ekind">${['pee', 'poo', 'both'].map((k) => `<option value="${k}">${t(k)}</option>`).join('')}</select></label>` : ''}
     <p class="error" id="eerr"></p>
     <div class="sheet-actions">
@@ -649,6 +679,7 @@ function openEditor(e) {
       } else out.end = start;
       if (e.type === 'nursing') out.side = s.querySelector('#eside').value;
       if (e.type === 'bottle' || e.type === 'pump') { out.ml = +s.querySelector('#eml').value; if (!(out.ml > 0)) return; }
+      if (e.type === 'screen') { out.mins = +s.querySelector('#emin').value; if (!(out.mins > 0)) return; }
       if (e.type === 'diaper') out.kind = s.querySelector('#ekind').value;
       closeSheet();
       act(() => (isNew ? addU(out) : updU(e, out)));
@@ -671,6 +702,7 @@ $('#btn-add').onclick = () => {
       if (type === 'pump') { draft.ml = ofType('pump')[0]?.ml || 90; }
       if (type === 'bottle') draft.ml = ofType('bottle')[0]?.ml || 90;
       if (type === 'diaper') draft.kind = 'pee';
+      if (type === 'screen') draft.mins = 30;
       openEditor(draft);
     });
   });
@@ -709,6 +741,7 @@ function renderSettings() {
   $('#set-name').placeholder = t('appName');
   $('#set-birth').value = settings.birthDate || '';
   $('#set-dim').checked = settings.dimNight !== false;
+  $('#set-screen').checked = !!settings.screenTime;
   renderDailyItems();
   $('#set-nfrom').value = settings.nightFrom || '19:00';
   $('#set-nto').value = settings.nightTo || '07:00';
