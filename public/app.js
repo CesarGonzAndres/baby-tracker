@@ -3,6 +3,7 @@ import { t, setLang, setSex, getLang, applyStatic } from './i18n.js';
 import { createStore, isLocal } from './store.js';
 import { appConfig } from './app-config.js';
 import * as purchases from './purchases.js';
+import * as native from './native.js';
 import { summary, nightOf, nightOverlap } from './stats.js';
 import { renderAvatar } from './avatar.js';
 import { icon } from './icons.js';
@@ -27,6 +28,12 @@ const clock = (ts) => new Date(ts).toLocaleTimeString(getLang(), { hour: '2-digi
 const sideName = (s) => t(s === 'L' ? 'left' : 'right');
 const other = (s) => (s === 'L' ? 'R' : 'L');
 const startOfToday = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime(); };
+// Milk amounts are stored in ml; this device can show them in fluid ounces instead (a setting, like the language).
+const OZ = 29.5735;
+let unit = localStorage.getItem('unit') || (navigator.language === 'en-US' ? 'oz' : 'ml');
+const vnum = (ml) => (unit === 'oz' ? Math.round((ml / OZ) * 10) / 10 : Math.round(ml));
+const vol = (ml) => `${vnum(ml)} ${unit}`;
+const toMl = (v) => (unit === 'oz' ? Math.round(v * OZ) : Math.round(v));
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 // ---------- derived state ----------
@@ -99,6 +106,11 @@ let napTimer = null, napNotifiedFor = null;
 function scheduleNapAlert() {
   clearTimeout(napTimer);
   const n = nextNap();
+  if (native.isNative()) { // inside the app the reminder is a phone alarm, so it also rings with the app closed
+    if (!n || localStorage.getItem('notify') !== '1') native.cancelNap();
+    else native.scheduleNap(n.from, t('napAlertTitle', { n: settings.babyName || t('appName') }), t('napAlertBody', { b: clock(n.to) })).catch(() => {});
+    return;
+  }
   if (!n || localStorage.getItem('notify') !== '1' || window.Notification?.permission !== 'granted') return;
   const fire = async () => {
     if (napNotifiedFor === n.from) return; napNotifiedFor = n.from;
@@ -188,7 +200,7 @@ function renderHome() {
   $('#baby-name').textContent = settings.babyName || t('addName');
   $('#baby-name').classList.toggle('hidden', babies.length > 1);
   $('#baby-age').textContent = ageLabel(ageDays());
-  renderAvatar($('#avatar'), events, t);
+  renderAvatar($('#avatar'), events, t, undefined, settings.sex);
   renderNap();
   renderDaily();
   renderRecent();
@@ -247,7 +259,7 @@ if (!['all', 'sleep', 'wake', 'food', 'diaper'].includes(filter)) filter = 'all'
 const types = () => ['sleep', 'nursing', 'pump', 'bottle', 'diaper', ...(settings.screenTime ? ['screen'] : [])];
 const mins = (m) => (m >= 60 ? `${Math.floor(m / 60)} h ${m % 60 ? (m % 60) + ' min' : ''}`.trim() : `${m} min`);
 const screenToday = () => ofType('screen').filter((e) => e.start >= startOfToday()).reduce((a, e) => a + (e.mins || 0), 0);
-const foodLabel = (e) => (e.type === 'nursing' ? `${t('nursing')} · ${e.end ? dur(e.end - e.start) : t('running')}` : `${t(e.type)} · ${e.ml} ml`);
+const foodLabel = (e) => (e.type === 'nursing' ? `${t('nursing')} · ${e.end ? dur(e.end - e.start) : t('running')}` : `${t(e.type)} · ${vol(e.ml)}`);
 const sideLabel = (s) => (s === 'both' ? t('bothSides') : sideName(s));
 // Night sleep gets a moon, daytime sleep a cloud-sun (the plain sun is already "awake").
 function sleepIcon(e) {
@@ -258,8 +270,8 @@ function detail(e) {
   if (e.type === 'daily') return t('daily');
   if (e.type === 'sleep' || e.type === 'wake') return e.end ? dur(e.end - e.start) : `${t('running')} · ${dur(Date.now() - e.start)}`;
   if (e.type === 'nursing') return `${sideName(e.side)} · ${e.end ? dur(e.end - e.start) : t('running')}`;
-  if (e.type === 'pump') return `${e.ml} ml`;
-  if (e.type === 'bottle') return `${e.ml} ml`;
+  if (e.type === 'pump') return vol(e.ml);
+  if (e.type === 'bottle') return vol(e.ml);
   if (e.type === 'screen') return mins(e.mins || 0);
   return t(e.kind);
 }
@@ -296,8 +308,14 @@ $('#history-list').addEventListener('click', async (ev) => {
   older = older.concat(more); renderHistory();
 });
 
+function pushWidget() {
+  if (!native.isNative()) return;
+  const sl = running('sleep') || lastDone('sleep');
+  const food = [ofType('nursing')[0], ofType('bottle')[0], ofType('pump')[0]].filter(Boolean).sort((x, y) => y.start - x.start)[0];
+  native.updateWidget({ name: settings.babyName || '', sleeping: !!running('sleep'), sleepAt: sl ? (running('sleep') ? sl.start : sl.end) : 0, food: food?.start || 0, diaper: ofType('diaper')[0]?.start || 0 });
+}
 function render() {
-  scheduleNapAlert(); renderHome();
+  scheduleNapAlert(); renderHome(); pushWidget();
   if (!$('#view-history').classList.contains('hidden')) renderHistory();
   if (!$('#view-summary').classList.contains('hidden')) renderSummary();
 }
@@ -325,16 +343,16 @@ function summaryRows(c, p) {
       [t('avgWake'), c.wake.count ? hm(c.wake.avgMs) : '–', delta(c.wake.avgMs, pv((x) => x.wake.avgMs))],
     ],
     bottle: [
-      [t('mlPerDay'), `${num(c.bottle.perDayMl, 0)} ml`, delta(c.bottle.perDayMl, pv((x) => x.bottle.perDayMl))],
-      [t('bottlesPerDay'), `${num(c.bottle.perDayCount)} · ${c.bottle.avgMl ? num(c.bottle.avgMl, 0) + ' ml' : '–'}`, delta(c.bottle.perDayCount, pv((x) => x.bottle.perDayCount))],
+      [t('mlPerDay'), vol(c.bottle.perDayMl), delta(c.bottle.perDayMl, pv((x) => x.bottle.perDayMl))],
+      [t('bottlesPerDay'), `${num(c.bottle.perDayCount)} · ${c.bottle.avgMl ? vol(c.bottle.avgMl) : '–'}`, delta(c.bottle.perDayCount, pv((x) => x.bottle.perDayCount))],
       [t('gapBetween'), hm(c.bottle.avgGapMs), ''],
     ],
     nursing: [
       [t('nursingPerDay'), `${num(c.nursing.perDayCount)} · ${hm(c.nursing.perDayMs)}`, delta(c.nursing.perDayCount, pv((x) => x.nursing.perDayCount))],
     ],
     pump: [
-      [t('pumpMlPerDay'), `${num(c.pump.perDayMl, 0)} ml`, delta(c.pump.perDayMl, pv((x) => x.pump.perDayMl))],
-      [t('pumpPerDay'), `${num(c.pump.perDayCount)} · ${c.pump.avgMl ? num(c.pump.avgMl, 0) + ' ml' : '–'}`, delta(c.pump.perDayCount, pv((x) => x.pump.perDayCount))],
+      [t('pumpMlPerDay'), vol(c.pump.perDayMl), delta(c.pump.perDayMl, pv((x) => x.pump.perDayMl))],
+      [t('pumpPerDay'), `${num(c.pump.perDayCount)} · ${c.pump.avgMl ? vol(c.pump.avgMl) : '–'}`, delta(c.pump.perDayCount, pv((x) => x.pump.perDayCount))],
     ],
     diaper: [
       [t('diapersPerDay'), num(c.diaper.perDay), delta(c.diaper.perDay, pv((x) => x.diaper.perDay))],
@@ -376,10 +394,10 @@ function insights(cur, prev, series) {
   // bottle
   if (cur.bottle.count >= 3) {
     const c = comp ? chg(cur.bottle.perDayMl, prev.bottle.perDayMl) : null;
-    out.push(['🍼', t('inBottle', { ml: num(cur.bottle.perDayMl, 0), n: num(cur.bottle.perDayCount), avg: num(cur.bottle.avgMl, 0) }) + (c != null && Math.abs(c) >= 0.1 ? ' ' + t(c > 0 ? 'inBottleUp' : 'inBottleDown', { p: pct(c) }) : '')]);
+    out.push(['🍼', t('inBottle', { ml: vol(cur.bottle.perDayMl), n: num(cur.bottle.perDayCount), avg: vol(cur.bottle.avgMl) }) + (c != null && Math.abs(c) >= 0.1 ? ' ' + t(c > 0 ? 'inBottleUp' : 'inBottleDown', { p: pct(c) }) : '')]);
     if (cur.bottle.avgGapMs) out.push(['', t('inGap', { t: hm(cur.bottle.avgGapMs) })]);
   }
-  if (cur.pump.count >= 2) out.push(['💧', t('inPump', { ml: num(cur.pump.perDayMl, 0), n: num(cur.pump.perDayCount), avg: num(cur.pump.avgMl, 0) })]);
+  if (cur.pump.count >= 2) out.push(['💧', t('inPump', { ml: vol(cur.pump.perDayMl), n: num(cur.pump.perDayCount), avg: vol(cur.pump.avgMl) })]);
   // diapers
   if (cur.diaper.count >= 3) {
     out.push(['◌', t('inDiaper', { n: num(cur.diaper.perDay), pee: num(cur.diaper.peePerDay), poo: num(cur.diaper.pooPerDay) })]);
@@ -447,7 +465,7 @@ function renderSummary() {
   const insCard = ins.length ? `<section class="card ins"><h3>✨ ${t('insTitle')}</h3>${ins.map(([i, x]) => `<p>${i ? `<span>${i}</span>` : ''}${esc(x)}</p>`).join('')}</section>` : '';
   body.innerHTML = note + rhythmCard() + insCard
     + card('☾', t('sleep'), rows.sleep, series ? `<p class="chart-t">${t('nightByDay')}</p>${nightBars(series)}` : '')
-    + card('🍼', t('bottle'), rows.bottle, series ? `<p class="chart-t">${t('mlByDay')}</p>${bars(series, 'ml', (v) => v || '')}` : '')
+    + card('🍼', t('bottle'), rows.bottle, series ? `<p class="chart-t">${t('mlByDay', { u: unit })}</p>${bars(series, 'ml', (v) => (v ? vnum(v) : ''))}` : '')
     + (rows.nursing ? card('♡', t('nursing'), rows.nursing) : '')
     + (rows.pump ? card('💧', t('pump'), rows.pump) : '')
     + card('◌', t('diaper'), rows.diaper)
@@ -482,6 +500,7 @@ $('#period').onclick = (ev) => { const b = ev.target.closest('[data-p]'); if (b)
 $('#btn-share').onclick = async () => {
   const text = summaryText(); if (!text) return toast(t('summaryEmpty'));
   try {
+    if (await native.shareText(text, t('summary'))) return;
     if (navigator.share) await navigator.share({ title: t('summary'), text });
     else { await navigator.clipboard.writeText(text); toast(t('copied')); }
   } catch (e) { if (e.name !== 'AbortError') { try { await navigator.clipboard.writeText(text); toast(t('copied')); } catch { toast(t('shareFailed')); } } }
@@ -527,7 +546,7 @@ function toast(msg, undo) {
   if (undo) el.querySelector('#undo').onclick = () => { el.classList.add('hidden'); undo(); toast(t('undone')); };
   clearTimeout(toast._t); toast._t = setTimeout(() => el.classList.add('hidden'), undo ? 6000 : 1800);
 }
-const vibrate = () => navigator.vibrate?.(15);
+const vibrate = () => native.haptic();
 // Runs a change, then offers to undo it. `fn` returns an undo function.
 async function act(fn, msg = t('saved')) {
   if (isLocked()) { toast(t('lockedToast')); openPaywall(); return; }
@@ -587,17 +606,18 @@ function nursingRunning(r) {
   });
 }
 const mlBody = (type, opts, max, sideChoice) => {
+  if (unit === 'oz') opts = (type === 'pump' ? [1, 2, 3, 4, 5] : [1, 2, 3, 4, 5, 6]).map((o) => Math.round(o * OZ)); // whole-ounce shortcuts
   const last = ofType(type)[0];
   const lastMl = last?.ml;
   const html = `${sideChoice ? `<div class="choice three" id="pside">${['L', 'R', 'both'].map((k) => `<button data-s="${k}" class="${k === (last?.side || 'both') ? 'on' : ''}">${sideLabel(k)}</button>`).join('')}</div>` : ''}
-    <div class="choice three">${opts.map((v) => `<button data-ml="${v}" class="${v === lastMl ? 'suggest' : ''}">${v} ml</button>`).join('')}</div>
-    <div class="inline"><input id="mlc" type="number" inputmode="numeric" min="1" max="${max}" placeholder="ml" value="${lastMl && !opts.includes(lastMl) ? lastMl : ''}"><button class="primary" id="mls">${t('save')}</button></div>`;
+    <div class="choice three">${opts.map((v) => `<button data-ml="${v}" class="${v === lastMl ? 'suggest' : ''}">${vol(v)}</button>`).join('')}</div>
+    <div class="inline"><input id="mlc" type="number" inputmode="decimal" step="${unit === 'oz' ? '0.5' : '1'}" min="0.5" max="${vnum(max)}" placeholder="${unit}" value="${lastMl && !opts.includes(lastMl) ? vnum(lastMl) : ''}"><button class="primary" id="mls">${t('save')}</button></div>`;
   const bind = (s) => {
     let side = last?.side || 'both';
     s.querySelectorAll('[data-s]').forEach((b) => b.onclick = () => { side = b.dataset.s; s.querySelectorAll('[data-s]').forEach((x) => x.classList.toggle('on', x === b)); });
     const save = (ml) => { if (!(ml > 0)) return; closeSheet(); act(() => addU({ type, ml, ...(sideChoice ? { side } : {}), start: Date.now(), end: Date.now() })); };
     s.querySelectorAll('[data-ml]').forEach((b) => b.onclick = () => save(+b.dataset.ml));
-    s.querySelector('#mls').onclick = () => save(+s.querySelector('#mlc').value);
+    s.querySelector('#mls').onclick = () => save(toMl(+s.querySelector('#mlc').value));
   };
   return { html, bind };
 };
@@ -627,9 +647,9 @@ function onFood(tab) {
   const body = foodBody(tab);
   const lastMl = [ofType('bottle')[0], ofType('pump')[0]].filter(Boolean).sort((x, y) => y.start - x.start)[0];
   openSheet(`<h3>${t('food')}</h3>
-    ${lastMl ? `<button class="repeat" id="repeat">↻ ${t('repeatLast', { x: `${t(lastMl.type)} ${lastMl.ml} ml` })}</button>` : ''}
+    ${lastMl ? `<button class="repeat" id="repeat">↻ ${t('repeatLast', { x: `${t(lastMl.type)} ${vol(lastMl.ml)}` })}</button>` : ''}
     ${tabs.length > 1 ? `<div class="choice three" id="ftabs">${tabs.map((k) => `<button data-tab="${k}" class="${k === tab ? 'on' : ''}">${t(k)}</button>`).join('')}</div>` : ''}
-    <p class="muted center small">${t(tab === 'nursing' ? 'foodHintBreast' : tab === 'bottle' ? 'foodHintFormula' : 'foodHintPump')}</p>
+    <p class="muted center small">${t(tab === 'nursing' ? 'foodHintBreast' : tab === 'bottle' ? 'foodHintFormula' : 'foodHintPump', { u: unit })}</p>
     ${body.html}`, (s) => {
     s.querySelectorAll('[data-tab]').forEach((b) => b.onclick = () => onFood(b.dataset.tab));
     s.querySelector('#repeat')?.addEventListener('click', () => { closeSheet(); act(() => addU({ type: lastMl.type, ml: lastMl.ml, start: Date.now(), end: Date.now() })); });
@@ -670,7 +690,7 @@ function openEditor(e) {
     <label class="field">${t('start')}<input id="es" type="datetime-local" value="${toLocalInput(e.start)}"></label>
     ${hasEnd ? `<label class="field">${t('end')}<input id="ee" type="datetime-local" value="${e.end ? toLocalInput(e.end) : ''}"></label>` : ''}
     ${e.type === 'nursing' ? `<label class="field">${t('side')}<select id="eside"><option value="L">${t('left')}</option><option value="R">${t('right')}</option></select></label>` : ''}
-    ${e.type === 'bottle' || e.type === 'pump' ? `<label class="field">${t('amount')}<input id="eml" type="number" inputmode="numeric" min="1" value="${e.ml || ''}"></label>` : ''}
+    ${e.type === 'bottle' || e.type === 'pump' ? `<label class="field">${t('amount', { u: unit })}<input id="eml" type="number" inputmode="decimal" step="${unit === 'oz' ? '0.5' : '1'}" min="0.5" value="${e.ml ? vnum(e.ml) : ''}"></label>` : ''}
     ${e.type === 'screen' ? `<label class="field">${t('screenMins')}<input id="emin" type="number" inputmode="numeric" min="1" value="${e.mins || ''}"></label>` : ''}
     ${e.type === 'diaper' ? `<label class="field">${t('kind')}<select id="ekind">${['pee', 'poo', 'both'].map((k) => `<option value="${k}">${t(k)}</option>`).join('')}</select></label>` : ''}
     <p class="error" id="eerr"></p>
@@ -691,7 +711,7 @@ function openEditor(e) {
         if (out.end != null && out.end <= start) { s.querySelector('#eerr').textContent = t('endBeforeStart'); return; }
       } else out.end = start;
       if (e.type === 'nursing') out.side = s.querySelector('#eside').value;
-      if (e.type === 'bottle' || e.type === 'pump') { out.ml = +s.querySelector('#eml').value; if (!(out.ml > 0)) return; }
+      if (e.type === 'bottle' || e.type === 'pump') { out.ml = toMl(+s.querySelector('#eml').value); if (!(out.ml > 0)) return; }
       if (e.type === 'screen') { out.mins = +s.querySelector('#emin').value; if (!(out.mins > 0)) return; }
       if (e.type === 'diaper') out.kind = s.querySelector('#ekind').value;
       closeSheet();
@@ -736,11 +756,12 @@ $('#baby-name').onclick = () => { document.querySelector('nav [data-view=setting
 $('#set-name').onchange = (e) => store.saveSettings({ babyName: e.target.value.trim() });
 $('#set-nfrom').onchange = (e) => store.saveSettings({ nightFrom: e.target.value || '19:00' });
 $('#set-nto').onchange = (e) => store.saveSettings({ nightTo: e.target.value || '07:00' });
+$('#set-unit').onchange = (e) => { unit = e.target.value; localStorage.setItem('unit', unit); render(); renderSettings(); };
 $('#set-sex').onchange = (e) => store.saveSettings({ sex: e.target.value });
 $('#set-birth').onchange = (e) => store.saveSettings({ birthDate: e.target.value });
 $('#set-notify').onchange = async (e) => {
   if (e.target.checked) {
-    const p = 'Notification' in window ? await Notification.requestPermission() : 'denied';
+    const p = native.isNative() ? ((await native.askNotifyPermission()) ? 'granted' : 'denied') : 'Notification' in window ? await Notification.requestPermission() : 'denied';
     if (p !== 'granted') { e.target.checked = false; toast(t('notifyDenied')); return; }
     localStorage.setItem('notify', '1');
   } else localStorage.removeItem('notify');
@@ -775,6 +796,7 @@ function renderSettings() {
   $('#set-name').value = settings.babyName || '';
   $('#set-name').placeholder = t('babyName');
   $('#set-birth').value = settings.birthDate || '';
+  $('#set-unit').value = unit;
   $('#set-sex').value = settings.sex === 'boy' ? 'boy' : 'girl';
   $('#set-dim').checked = settings.dimNight !== false;
   $('#set-screen').checked = !!settings.screenTime;
@@ -826,6 +848,7 @@ async function renderFamily() {
 $('#btn-invite-share').onclick = async () => {
   const code = $('#fam-invite').value; if (!code) return;
   const text = t('inviteText', { c: code, u: location.origin + location.pathname + '?join=' + code });
+  if (await native.shareText(text, t('famShare'))) return;
   if (navigator.share) { try { await navigator.share({ text }); } catch {} }
   else { await navigator.clipboard?.writeText(text); toast(t('inviteCopied')); }
 };
@@ -884,7 +907,9 @@ $('#btn-export').onclick = async () => {
     const d = new Date(e.start), pad = (n) => String(n).padStart(2, '0');
     rows.push([`${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`, `${pad(d.getHours())}:${pad(d.getMinutes())}`, e.type, e.end && e.end !== e.start ? new Date(e.end).toISOString() : '', e.type === 'screen' ? e.mins : e.end && e.end !== e.start ? Math.round((e.end - e.start) / 60000) : '', e.ml ?? '', e.side ?? '', e.kind ?? '', e.by ?? '', kids[store.babyId] || settings.babyName || '']);
   }
-  const file = new File([rows.map((r) => r.map(csvCell).join(',')).join('\n')], 'nidito.csv', { type: 'text/csv' });
+  const csv = rows.map((r) => r.map(csvCell).join(',')).join('\n');
+  if (await native.shareText(csv, 'nidito.csv')) return; // the app has no download folder: hand the text to the share sheet
+  const file = new File([csv], 'nidito.csv', { type: 'text/csv' });
   if (navigator.canShare?.({ files: [file] })) { try { await navigator.share({ files: [file] }); return; } catch (e) { if (e.name === 'AbortError') return; } }
   const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = 'nidito.csv'; a.click(); toast(t('exportDone'));
 };

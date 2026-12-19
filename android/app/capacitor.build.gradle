@@ -9,6 +9,9 @@ android {
 
 dependencies {
     implementation project(':capacitor-firebase-authentication')
+    implementation project(':capacitor-haptics')
+    implementation project(':capacitor-local-notifications')
+    implementation project(':capacitor-share')
     implementation project(':revenuecat-purchases-capacitor')
 
 }
