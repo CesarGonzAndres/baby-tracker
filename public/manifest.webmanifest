@@ -1,6 +1,6 @@
 {
-  "name": "Baby tracker",
-  "short_name": "Baby",
+  "name": "Nidito",
+  "short_name": "Nidito",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

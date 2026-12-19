@@ -1,6 +1,6 @@
 const STR = {
   es: {
-    appName: 'Bebé', loginText: 'Entra con tu cuenta de Google para ver y anotar.', loginBtn: 'Entrar con Google',
+    appName: 'Nidito', loginText: 'Entra con tu cuenta de Google para ver y anotar.', loginBtn: 'Entrar con Google', loginApple: 'Entrar con Apple',
     famTitle: 'Tu familia', famText: 'Cada familia tiene papá y mamá. Crea el registro del bebé o únete al de tu pareja con un código.', famCreate: 'Crear familia', famOr: '— o —',
     famCodeLabel: 'Código de invitación', famJoin: 'Unirme', badCode: 'Ese código no existe. Revísalo.', famSection: 'Familia e invitación',
     famShare: 'Compartir', famInviteHelp: 'Quien tenga este código puede ver y anotar. Compártelo solo con tu pareja.',
@@ -67,7 +67,7 @@ screen: 'Pantalla', screenSetting: 'Registrar tiempo de pantalla', screenHelp: '
     cancelSleep: 'Me equivoqué, borrar este sueño', cancelEntry: 'Me equivoqué, borrar',
   },
   en: {
-    appName: 'Baby', loginText: 'Sign in with your Google account to view and log.', loginBtn: 'Sign in with Google',
+    appName: 'Nidito', loginText: 'Sign in with your Google account to view and log.', loginBtn: 'Sign in with Google', loginApple: 'Sign in with Apple',
     famTitle: 'Your family', famText: 'Each family has a dad and a mom. Create the baby\'s log, or join your partner\'s with a code.', famCreate: 'Create family', famOr: '— or —',
     famCodeLabel: 'Invite code', famJoin: 'Join', badCode: 'That code does not exist. Check it.', famSection: 'Family and invite',
     famShare: 'Share', famInviteHelp: 'Anyone with this code can see and log. Share it only with your partner.',
@@ -75,7 +75,7 @@ screen: 'Screen time', screenSetting: 'Track screen time', screenHelp: 'To log b
     addBabyAsk: 'What is your other child\'s name?', planLabel: 'Plan: {p}', plan_demo: 'Demo', plan_monthly: 'Monthly', plan_annual: 'Annual', planDays: '{n} trial day(s) left', famRole: 'I am the', rolePapa: 'Dad', roleMama: 'Mom', famFull: 'That family already has a dad and a mom.', famImport: 'Import previous data', famImported: 'Data imported', famLeave: 'Leave family',
     famLeaveAsk: 'Leave the family? If you are the last person, all of the baby\'s data is deleted.', deleteAccount: 'Delete my account',
     deleteAsk: 'Delete your account? If you are the last person in the family, all of the baby\'s data is deleted. This cannot be undone.',
-    inviteText: 'Join my family in the Baby app with this code: {c}\n{u}', privacyLink: 'Privacy policy', copied: 'Copied',
+    inviteText: 'Join my family in the Nidito with this code: {c}\n{u}', privacyLink: 'Privacy policy', copied: 'Copied',
     notAllowed: 'This account has no access. Ask to have your email added.',
     home: 'Home', history: 'History', settings: 'Settings', add: '+ Add',
     avSleep: 'Sleeping', avEat: 'Eating', avAwake: 'Awake', avFresh: 'Fresh diaper',

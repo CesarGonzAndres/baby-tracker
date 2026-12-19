@@ -27,7 +27,7 @@ function localStore() {
   return {
     user: { email: 'local', name: 'Test' },
     onAuth(cb) { cb(this.user); },
-    async login() {}, async logout() {},
+    async login() {}, async loginApple() {}, async logout() {},
     subscribe(cb, onErr) { listeners.add(cb); emit(); return () => listeners.delete(cb); },
     async add(ev) { const id = crypto.randomUUID(); const evs = read(); evs.push({ ...ev, id, by: 'Test' }); write(evs); return id; },
     async update(id, patch) { write(read().map(e => e.id === id ? { ...e, ...patch } : e)); },
@@ -91,12 +91,27 @@ async function firebaseStore() {
         cb(store.user);
       });
     },
+    // Inside the Android/iOS app Google blocks sign-in popups in a WebView, so use the native sign-in (Capacitor plugin) and hand its token to Firebase.
     async login() {
+      const native = window.Capacitor?.isNativePlatform?.() && window.Capacitor.Plugins?.FirebaseAuthentication;
+      if (native) {
+        const r = await native.signInWithGoogle();
+        await A.signInWithCredential(auth, A.GoogleAuthProvider.credential(r.credential?.idToken));
+        return;
+      }
       const p = new A.GoogleAuthProvider();
       try { await A.signInWithPopup(auth, p); }
       catch (e) { if (e.code === 'auth/popup-blocked' || e.code === 'auth/operation-not-supported-in-this-environment') await A.signInWithRedirect(auth, p); else throw e; }
     },
-    logout: () => A.signOut(auth),
+    // Sign in with Apple: required by the App Store whenever another social login (Google) is offered.
+    async loginApple() {
+      const r = await window.Capacitor.Plugins.FirebaseAuthentication.signInWithApple();
+      await A.signInWithCredential(auth, new A.OAuthProvider('apple.com').credential({ idToken: r.credential?.idToken, rawNonce: r.credential?.nonce }));
+    },
+    async logout() {
+      await window.Capacitor?.Plugins?.FirebaseAuthentication?.signOut?.().catch(() => {});
+      await A.signOut(auth);
+    },
 
     // ----- family -----
     async loadFamily() {

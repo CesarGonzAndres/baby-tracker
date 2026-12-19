@@ -733,12 +733,14 @@ $('#set-notify').onchange = async (e) => {
   scheduleNapAlert(); renderSettings();
 };
 $('#btn-logout').onclick = () => store.logout();
+if (window.Capacitor?.getPlatform?.() === 'ios') $('#btn-login-apple').classList.remove('hidden'); // only inside the iPhone app
+$('#btn-login-apple').onclick = () => store.loginApple().catch((e) => { $('#login-error').textContent = e.message; });
 $('#btn-login').onclick = () => store.login().catch((e) => { $('#login-error').textContent = e.message; });
 
 function renderSettings() {
   $('#set-lang').value = getLang();
   $('#set-name').value = settings.babyName || '';
-  $('#set-name').placeholder = t('appName');
+  $('#set-name').placeholder = t('babyName');
   $('#set-birth').value = settings.birthDate || '';
   $('#set-dim').checked = settings.dimNight !== false;
   $('#set-screen').checked = !!settings.screenTime;
