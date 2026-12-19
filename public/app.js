@@ -718,21 +718,69 @@ function renderSettings() {
   $('#btn-logout').classList.toggle('hidden', isLocal);
 }
 
+// ---------- family ----------
+// A shared link (?join=CODE) is remembered until the person is signed in and has no family yet.
+const urlJoin = new URLSearchParams(location.search).get('join');
+if (urlJoin) { localStorage.setItem('joinCode', urlJoin.toUpperCase()); history.replaceState(null, '', location.pathname); }
+
+function showFamilyScreen() {
+  $('#app').classList.add('hidden'); $('#login').classList.add('hidden'); $('#family').classList.remove('hidden');
+  $('#fam-code').value = localStorage.getItem('joinCode') || '';
+  $('#fam-error').textContent = '';
+}
+const famBusy = async (fn) => {
+  $('#fam-error').textContent = '';
+  try { await fn(); localStorage.removeItem('joinCode'); startApp(); }
+  catch (e) { console.error(e); $('#fam-error').textContent = e.code === 'invalid-code' ? t('badCode') : e.message; }
+};
+$('#btn-create').onclick = () => famBusy(() => store.createFamily($('#fam-baby').value.trim()));
+$('#btn-join').onclick = () => famBusy(() => store.joinFamily($('#fam-code').value));
+$('#btn-fam-logout').onclick = () => store.logout();
+
+async function renderFamily() {
+  if (isLocal) { $('#fam-invite').value = ''; return; }
+  try {
+    $('#fam-invite').value = await store.inviteCode();
+    $('#fam-members').textContent = t('famMembers', { n: (await store.members()).length });
+    $('#btn-import').classList.toggle('hidden', !(await store.hasLegacy()) || localStorage.getItem('imported') === '1');
+  } catch (e) { console.error(e); }
+}
+$('#btn-invite-share').onclick = async () => {
+  const code = $('#fam-invite').value; if (!code) return;
+  const text = t('inviteText', { c: code, u: location.origin + location.pathname + '?join=' + code });
+  if (navigator.share) { try { await navigator.share({ text }); } catch {} }
+  else { await navigator.clipboard?.writeText(text); toast(t('copied')); }
+};
+$('#btn-import').onclick = async () => { await store.importLegacy(); localStorage.setItem('imported', '1'); $('#btn-import').classList.add('hidden'); toast(t('famImported')); };
+$('#btn-leave').onclick = async () => { if (confirm(t('famLeaveAsk'))) { await store.leaveFamily(); location.reload(); } };
+$('#btn-delete-account').onclick = async () => {
+  if (!confirm(t('deleteAsk'))) return;
+  try { await store.deleteAccount(); location.reload(); } catch (e) { console.error(e); toast(e.message); }
+};
+
+let unsubSet = null;
+function startApp() {
+  $('#login').classList.add('hidden'); $('#family').classList.add('hidden'); $('#app').classList.remove('hidden');
+  renderSettings(); renderFamily();
+  unsubSet?.(); unsubSet = store.subscribeSettings((s) => { settings = s; render(); renderSettings(); });
+  unsub?.(); unsub = store.subscribe((evs) => { events = evs; render(); }, (err) => {
+    console.error(err);
+    if (err.code === 'permission-denied') { $('#login-error').textContent = t('notAllowed'); store.logout(); }
+  });
+}
+
 // ---------- boot ----------
 async function boot() {
   applyStatic();
   store = await createStore();
   store.onSync((ok) => $('#sync').classList.toggle('pending', !ok));
-  store.onAuth((user) => {
-    unsub?.(); unsub = null;
-    if (!user) { $('#app').classList.add('hidden'); $('#login').classList.remove('hidden'); return; }
-    $('#login').classList.add('hidden'); $('#app').classList.remove('hidden');
-    renderSettings();
-    store.subscribeSettings((s) => { settings = s; render(); renderSettings(); });
-    unsub = store.subscribe((evs) => { events = evs; render(); }, (err) => {
-      console.error(err);
-      if (err.code === 'permission-denied') { $('#login-error').textContent = t('notAllowed'); store.logout(); }
-    });
+  store.onAuth(async (user) => {
+    unsub?.(); unsub = null; unsubSet?.(); unsubSet = null;
+    if (!user) { $('#app').classList.add('hidden'); $('#family').classList.add('hidden'); $('#login').classList.remove('hidden'); return; }
+    let fam;
+    try { fam = await store.loadFamily(); }
+    catch (e) { console.error(e); $('#login-error').textContent = e.message; store.logout(); return; }
+    if (!fam) showFamilyScreen(); else startApp();
   });
   setInterval(renderHome, 15000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) renderHome(); });

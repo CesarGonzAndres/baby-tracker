@@ -1,6 +1,13 @@
 const STR = {
   es: {
     appName: 'Bebé', loginText: 'Entra con tu cuenta de Google para ver y anotar.', loginBtn: 'Entrar con Google',
+    famTitle: 'Tu familia', famText: 'Crea el registro de tu bebé o únete al de tu pareja con un código.', famCreate: 'Crear familia', famOr: '— o —',
+    famCodeLabel: 'Código de invitación', famJoin: 'Unirme', badCode: 'Ese código no existe. Revísalo.', famSection: 'Familia e invitación',
+    famShare: 'Compartir', famInviteHelp: 'Quien tenga este código puede ver y anotar. Compártelo solo con tu pareja o cuidadores.',
+    famMembers: '{n} persona(s) en esta familia', famImport: 'Importar datos anteriores', famImported: 'Datos importados', famLeave: 'Salir de la familia',
+    famLeaveAsk: '¿Salir de la familia? Si eres la última persona, se borran todos los datos del bebé.', deleteAccount: 'Eliminar mi cuenta',
+    deleteAsk: '¿Eliminar tu cuenta? Si eres la última persona de la familia, se borran todos los datos del bebé. No se puede deshacer.',
+    inviteText: 'Únete a mi familia en la app Baby con este código: {c}\n{u}', privacyLink: 'Política de privacidad', copied: 'Copiado',
     notAllowed: 'Esta cuenta no tiene acceso. Pide que agreguen tu correo.',
     home: 'Inicio', history: 'Historial', settings: 'Ajustes', add: '+ Agregar',
     avSleep: 'Está durmiendo', avEat: 'Está comiendo', avAwake: 'Está despierta', avFresh: 'Pañal recién cambiado',
@@ -60,6 +67,13 @@ const STR = {
   },
   en: {
     appName: 'Baby', loginText: 'Sign in with your Google account to view and log.', loginBtn: 'Sign in with Google',
+    famTitle: 'Your family', famText: 'Create your baby\'s log, or join your partner\'s with a code.', famCreate: 'Create family', famOr: '— or —',
+    famCodeLabel: 'Invite code', famJoin: 'Join', badCode: 'That code does not exist. Check it.', famSection: 'Family and invite',
+    famShare: 'Share', famInviteHelp: 'Anyone with this code can see and log. Share it only with your partner or caregivers.',
+    famMembers: '{n} person(s) in this family', famImport: 'Import previous data', famImported: 'Data imported', famLeave: 'Leave family',
+    famLeaveAsk: 'Leave the family? If you are the last person, all of the baby\'s data is deleted.', deleteAccount: 'Delete my account',
+    deleteAsk: 'Delete your account? If you are the last person in the family, all of the baby\'s data is deleted. This cannot be undone.',
+    inviteText: 'Join my family in the Baby app with this code: {c}\n{u}', privacyLink: 'Privacy policy', copied: 'Copied',
     notAllowed: 'This account has no access. Ask to have your email added.',
     home: 'Home', history: 'History', settings: 'Settings', add: '+ Add',
     avSleep: 'Sleeping', avEat: 'Eating', avAwake: 'Awake', avFresh: 'Fresh diaper',

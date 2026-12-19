@@ -1,13 +1,48 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Only these Google accounts can read or write. Add/remove emails here.
-    function allowed() {
-      return request.auth != null && request.auth.token.email_verified == true
+    function signedIn() { return request.auth != null; }
+    function isMember(fid) { return signedIn() && exists(/databases/$(database)/documents/families/$(fid)/members/$(request.auth.uid)); }
+
+    // Each user keeps a pointer to their family.
+    match /users/{uid} {
+      allow read, write: if signedIn() && request.auth.uid == uid;
+    }
+
+    // A family = one baby's shared log. Members are documents in families/{fid}/members/{uid}.
+    match /families/{fid} {
+      allow create: if signedIn() && request.resource.data.ownerUid == request.auth.uid;
+      allow read: if isMember(fid);
+      allow update: if isMember(fid) && request.resource.data.ownerUid == resource.data.ownerUid;
+      allow delete: if isMember(fid) && resource.data.ownerUid == request.auth.uid;
+
+      match /members/{uid} {
+        allow read: if isMember(fid);
+        // Join: as the owner of a brand-new family, or with a valid invite code that belongs to this family.
+        allow create: if signedIn() && request.auth.uid == uid && (
+          getAfter(/databases/$(database)/documents/families/$(fid)).data.ownerUid == uid
+          || get(/databases/$(database)/documents/invites/$(request.resource.data.code)).data.familyId == fid);
+        // Leave yourself, or the owner removes anyone.
+        allow delete: if signedIn() && (request.auth.uid == uid
+          || get(/databases/$(database)/documents/families/$(fid)).data.ownerUid == request.auth.uid);
+      }
+      match /events/{id} { allow read, write: if isMember(fid); }
+      match /meta/{id} { allow read, write: if isMember(fid); }
+    }
+
+    // Invite codes: anyone signed in can look one up by its exact code (no listing); only members create them.
+    match /invites/{code} {
+      allow get: if signedIn();
+      allow create: if signedIn() && isMember(request.resource.data.familyId);
+      allow delete: if signedIn() && isMember(resource.data.familyId);
+    }
+
+    // Legacy single-family data (v1). Kept only so the original two accounts can import it, then it can be removed.
+    function legacy() {
+      return signedIn() && request.auth.token.email_verified == true
         && request.auth.token.email.lower() in ['cesargonzandres@gmail.com', 'mayvelisgonzalez@gmail.com'];
     }
-    match /{document=**} {
-      allow read, write: if allowed();
-    }
+    match /events/{id} { allow read, write: if legacy(); }
+    match /meta/{id} { allow read, write: if legacy(); }
   }
 }
